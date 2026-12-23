@@ -1,0 +1,29 @@
+name: Build R.A.Y.
+
+on:
+  push:
+    branches:
+      - feature/window-state-detection
+  pull_request:
+    branches:
+      - main
+      - feature/window-state-detection
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore RAY.csproj
+
+      - name: Build
+        run: dotnet build RAY.csproj --configuration Release --no-restore
