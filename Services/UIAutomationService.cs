@@ -81,7 +81,7 @@ public sealed class UIAutomationService
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
 
-    public List<UIWindowInfo> GetOpenWindows()
+    public List<UIWindowInfo> GetOpenWindows(bool collectElements = true)
     {
         var result = new List<UIWindowInfo>();
 
@@ -103,7 +103,7 @@ public sealed class UIAutomationService
 
                     // У свёрнутого окна нет надёжных экранных координат.
                     // Его состояние сохраняем, но дерево элементов не сканируем.
-                    if (windowInfo.IsVisible && !windowInfo.IsMinimized)
+                    if (collectElements && windowInfo.IsVisible && !windowInfo.IsMinimized)
                     {
                         CollectElements(window, windowInfo.Elements, 0);
                     }
@@ -307,6 +307,30 @@ public sealed class UIAutomationService
         catch (ElementNotAvailableException) { return false; }
         catch (InvalidOperationException) { return false; }
         catch (COMException) { return false; }
+    }
+
+    public UIWindowInfo? GetWindowWithElements(long windowHandle)
+    {
+        if (windowHandle == 0)
+            return null;
+
+        try
+        {
+            AutomationElement window = AutomationElement.FromHandle(
+                new IntPtr(windowHandle));
+
+            if (!TryGetWindowInfo(window, GetForegroundWindow(), out var info))
+                return null;
+
+            if (info.IsVisible && !info.IsMinimized)
+                CollectElements(window, info.Elements, 0);
+
+            return info;
+        }
+        catch (ElementNotAvailableException) { return null; }
+        catch (InvalidOperationException) { return null; }
+        catch (COMException) { return null; }
+        catch (ArgumentException) { return null; }
     }
 
     public string GetWindowsDescription()
