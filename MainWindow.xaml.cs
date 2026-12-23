@@ -2831,7 +2831,8 @@ public partial class MainWindow : Window
             Height = 640,
             MinWidth = 680,
             MinHeight = 480,
-            Background = new SolidColorBrush(Color.FromRgb(15, 15, 15)),
+            Background = Brushes.Transparent,
+            AllowsTransparency = true,
             Foreground = Brushes.White,
             FontFamily = new FontFamily("Segoe UI"),
             WindowStyle = WindowStyle.None,
@@ -2843,7 +2844,7 @@ public partial class MainWindow : Window
             CaptionHeight = 42,
             ResizeBorderThickness = new Thickness(6),
             GlassFrameThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(0)
+            CornerRadius = new CornerRadius(14)
         });
 
         Button MakeButton(string text, bool primary = false)
@@ -2971,7 +2972,7 @@ public partial class MainWindow : Window
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                CanContentScroll = true
+                CanContentScroll = false
             };
             var groups = new StackPanel();
 
@@ -3137,7 +3138,15 @@ public partial class MainWindow : Window
 
             scroll.Content = groups;
             body.Children.Add(scroll);
-            return root;
+            return new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(15, 15, 15)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(48, 48, 48)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14),
+                ClipToBounds = true,
+                Child = root
+            };
         }
 
         manager.Content = BuildContent();
