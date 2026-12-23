@@ -1760,19 +1760,39 @@ public partial class MainWindow : Window
                 if (string.IsNullOrWhiteSpace(recognizedText))
                     continue;
 
-                // Корректируем всю законченную фразу, а не отдельные аудиофрагменты.
-                // При сбое LM Studio исходный результат Whisper не теряется.
+                // Сохраняем отдельно результат Whisper и результат Qwen,
+                // чтобы видеть, на каком этапе искажается смешанная речь.
                 string finalText = recognizedText;
+                string correctionStatus = "Qwen не запускалась";
 
                 try
                 {
                     ActivityText.Text = "Уточняю русско-английскую транскрипцию...";
                     AIStatusText.Text = "Qwen проверяет смешанную речь";
 
-                    finalText = await _transcriptCorrectionService.CorrectAsync(
-                        _selectedModel,
-                        recognizedText,
-                        token);
+                    var correction =
+                        await _transcriptCorrectionService.CorrectWithDiagnosticsAsync(
+                            _selectedModel,
+                            recognizedText,
+                            token);
+
+                    finalText = correction.CorrectedText;
+
+                    correctionStatus = correction.WasCorrectionAccepted
+                        ? "Результат Qwen принят."
+                        : "Результат Qwen отклонён: " + correction.RejectionReason;
+
+                    if (!correction.WasCorrectionAccepted)
+                    {
+                        ActivityText.Text = "Использую исходный текст Whisper";
+                    }
+
+                    // Наведи курсор на статус справа, чтобы сравнить оба текста.
+                    AIStatusText.ToolTip =
+                        $"WHISPER (исходный текст):\n{correction.OriginalText}\n\n" +
+                        $"QWEN (результат коррекции):\n" +
+                        $"{(correction.WasCorrectionAccepted ? correction.CorrectedText : correction.CorrectedText)}\n\n" +
+                        $"РЕШЕНИЕ: {correctionStatus}";
                 }
                 catch (OperationCanceledException)
                 {
@@ -1780,15 +1800,21 @@ public partial class MainWindow : Window
                 }
                 catch (Exception ex)
                 {
+                    finalText = recognizedText;
+                    correctionStatus = "Корректор недоступен: " + ex.Message;
+
+                    AIStatusText.ToolTip =
+                        $"WHISPER (исходный текст):\n{recognizedText}\n\n" +
+                        $"QWEN: ошибка коррекции\n{ex.Message}";
                     ActivityText.Text = "Использую исходное распознавание Whisper";
-                    AIStatusText.Text = "Корректор недоступен: " + ex.Message;
+                    AIStatusText.Text = correctionStatus;
                 }
 
                 if (string.IsNullOrWhiteSpace(finalText))
                     finalText = recognizedText;
 
                 ActivityText.Text = "Отправляю запрос...";
-                AIStatusText.Text = "R.A.Y. обрабатывает речь";
+                AIStatusText.Text = "R.A.Y. обрабатывает речь (наведи для сравнения)";
 
                 await SendMessageAsync(
                     finalText,
