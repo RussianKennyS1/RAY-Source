@@ -856,10 +856,15 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(target))
             return false;
 
-        bool asksToClose = Regex.IsMatch(
-            target,
-            @"\b(закрыть|закрой|закрытия|close)\b",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        bool asksToClose =
+            Regex.IsMatch(
+                target,
+                @"\b(закрыть|закрой|закрытия|close)\b",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) ||
+            Regex.IsMatch(
+                target,
+                @"^\s*вкладк\w*",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         bool mentionsTab = Regex.IsMatch(
             target,
