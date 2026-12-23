@@ -13,6 +13,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
 
 namespace RAY;
 
@@ -116,6 +118,7 @@ public partial class MainWindow : Window
 
         _voiceInputService = new VoiceInputService();
         _textToSpeechService = new TextToSpeechService();
+        LoadAudioDeviceSettings();
 
         _voiceInputService.TextUpdated += text =>
         {
@@ -151,6 +154,163 @@ public partial class MainWindow : Window
         };
 
         MessageInput.Focus();
+    }
+
+    private static readonly string AudioSettingsPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "RAY",
+        "audio-settings.json");
+
+    private sealed class AudioSettingsData
+    {
+        public int InputDeviceNumber { get; set; } = -1;
+        public int OutputDeviceNumber { get; set; } = -1;
+    }
+
+    private sealed class AudioDeviceOption
+    {
+        public int Id { get; init; }
+        public string Name { get; init; } = "";
+    }
+
+    private void LoadAudioDeviceSettings()
+    {
+        try
+        {
+            if (!File.Exists(AudioSettingsPath))
+                return;
+
+            var settings = JsonSerializer.Deserialize<AudioSettingsData>(
+                File.ReadAllText(AudioSettingsPath));
+
+            if (settings is null)
+                return;
+
+            _voiceInputService.SelectedDeviceNumber = settings.InputDeviceNumber;
+            _textToSpeechService.SelectedDeviceNumber = settings.OutputDeviceNumber;
+        }
+        catch
+        {
+            // Повреждённый файл настроек не должен мешать запуску R.A.Y.
+        }
+    }
+
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var inputOptions = new List<AudioDeviceOption>
+        {
+            new() { Id = -1, Name = "По умолчанию (Windows)" }
+        };
+        inputOptions.AddRange(
+            VoiceInputService.GetAvailableInputDevices()
+                .Select(d => new AudioDeviceOption { Id = d.Id, Name = d.Name }));
+
+        var outputOptions = new List<AudioDeviceOption>
+        {
+            new() { Id = -1, Name = "По умолчанию (Windows)" }
+        };
+        outputOptions.AddRange(
+            TextToSpeechService.GetAvailableOutputDevices()
+                .Select(d => new AudioDeviceOption { Id = d.Id, Name = d.Name }));
+
+        var inputCombo = new ComboBox
+        {
+            ItemsSource = inputOptions,
+            DisplayMemberPath = nameof(AudioDeviceOption.Name),
+            SelectedValuePath = nameof(AudioDeviceOption.Id),
+            SelectedValue = _voiceInputService.SelectedDeviceNumber,
+            Height = 34,
+            Margin = new Thickness(0, 7, 0, 18),
+            Background = new SolidColorBrush(Color.FromRgb(37, 37, 37)),
+            Foreground = Brushes.White
+        };
+
+        var outputCombo = new ComboBox
+        {
+            ItemsSource = outputOptions,
+            DisplayMemberPath = nameof(AudioDeviceOption.Name),
+            SelectedValuePath = nameof(AudioDeviceOption.Id),
+            SelectedValue = _textToSpeechService.SelectedDeviceNumber,
+            Height = 34,
+            Margin = new Thickness(0, 7, 0, 18),
+            Background = new SolidColorBrush(Color.FromRgb(37, 37, 37)),
+            Foreground = Brushes.White
+        };
+
+        var saveButton = new Button
+        {
+            Content = "Сохранить",
+            Width = 120,
+            Height = 36,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Background = new SolidColorBrush(Color.FromRgb(38, 119, 217)),
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(14, 6, 14, 6)
+        };
+
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "АУДИОУСТРОЙСТВА",
+            Foreground = new SolidColorBrush(Color.FromRgb(150, 150, 150)),
+            FontSize = 11,
+            FontWeight = FontWeights.Bold,
+            Margin = new Thickness(0, 0, 0, 18)
+        });
+        panel.Children.Add(new TextBlock { Text = "Микрофон", Foreground = Brushes.White });
+        panel.Children.Add(inputCombo);
+        panel.Children.Add(new TextBlock { Text = "Наушники / устройство вывода", Foreground = Brushes.White });
+        panel.Children.Add(outputCombo);
+        panel.Children.Add(saveButton);
+
+        var dialog = new Window
+        {
+            Title = "Настройки R.A.Y.",
+            Width = 430,
+            Height = 290,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            Background = new SolidColorBrush(Color.FromRgb(25, 25, 25)),
+            Foreground = Brushes.White,
+            Content = panel
+        };
+
+        saveButton.Click += (_, _) =>
+        {
+            _voiceInputService.SelectedDeviceNumber =
+                inputCombo.SelectedValue is int inputId ? inputId : -1;
+            _textToSpeechService.SelectedDeviceNumber =
+                outputCombo.SelectedValue is int outputId ? outputId : -1;
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(AudioSettingsPath)!);
+                File.WriteAllText(
+                    AudioSettingsPath,
+                    JsonSerializer.Serialize(new AudioSettingsData
+                    {
+                        InputDeviceNumber = _voiceInputService.SelectedDeviceNumber,
+                        OutputDeviceNumber = _textToSpeechService.SelectedDeviceNumber
+                    }, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    this,
+                    $"Не удалось сохранить настройки аудио: {ex.Message}",
+                    "R.A.Y.",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            dialog.DialogResult = true;
+            dialog.Close();
+        };
+
+        dialog.ShowDialog();
     }
 
     private string BuildDictationText(string recognizedText)
