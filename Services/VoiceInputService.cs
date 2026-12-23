@@ -88,11 +88,11 @@ public sealed class VoiceInputService : IDisposable
 
     public VoiceInputService()
     {
-        _modelRoot = @"C:\RAY\Models\Whisper\Small";
+        _modelRoot = @"C:\RAY\Models\Whisper\LargeV3Turbo";
 
         _modelPath = Path.Combine(
             _modelRoot,
-            "ggml-small-multilingual.bin");
+            "ggml-large-v3-turbo.bin");
     }
     
 
@@ -146,7 +146,7 @@ public sealed class VoiceInputService : IDisposable
             _ordinaryCaptureTimer = Stopwatch.StartNew();
 
             StatusChanged?.Invoke(
-                "Слушаю... Определяю язык автоматически.");
+                "Слушаю... Можно говорить.");
         }
         catch
         {
@@ -172,7 +172,7 @@ public sealed class VoiceInputService : IDisposable
             return;
 
         StatusChanged?.Invoke(
-            "Скачиваю Whisper Small Multilingual...");
+            "Скачиваю Whisper Large-v3-Turbo (около 1,6 ГБ)...");
 
         string temporaryPath = _modelPath + ".download";
 
@@ -180,7 +180,7 @@ public sealed class VoiceInputService : IDisposable
         {
             using var modelStream =
                 await WhisperGgmlDownloader.Default
-                    .GetGgmlModelAsync(GgmlType.Small);
+                    .GetGgmlModelAsync(GgmlType.LargeV3Turbo);
 
             await using (var fileStream = new FileStream(
                 temporaryPath,
@@ -218,7 +218,7 @@ public sealed class VoiceInputService : IDisposable
             return;
 
         StatusChanged?.Invoke(
-            "Загружаю Whisper Small в память...");
+            "Загружаю Whisper Large-v3-Turbo в память...");
 
         try
         {
@@ -229,23 +229,20 @@ public sealed class VoiceInputService : IDisposable
 
             StatusChanged?.Invoke(
                 $"Whisper Runtime: {runtime}");
-            // R.A.Y. is primarily used in Russian. Automatic language detection
-            // on short chunks can mistake Russian speech with English folder names
-            // for another language and produce mixed-script hallucinations.
-            // Keep Russian as the decoding language while allowing common Windows
-            // folder and application names to remain in English.
+            // Основной язык речи — русский, но говорящий может свободно
+            // переключаться на английский. Не перечисляем заранее известные
+            // имена папок и приложений: распознавание должно опираться на аудио.
             _processor = _factory.CreateBuilder()
                 .WithLanguage("ru")
                 .WithPrompt(
-                    "Русская разговорная речь. Внутри русских фраз могут встречаться " +
-                    "английские названия папок Windows и приложений: Users, user, " +
-                    "Downloads, Desktop, Documents, Pictures, Videos, Windows, " +
-                    "Steam, Discord, Visual Studio, PowerShell.")
+                    "Естественная разговорная речь на русском языке с возможными " +
+                    "английскими словами и фразами. Сохраняй исходные слова на том " +
+                    "языке, на котором они произнесены.")
                 .WithCarryInitialPrompt(true)
                 .Build();
 
             StatusChanged?.Invoke(
-                "Whisper Small Multilingual успешно загружена.");
+                "Whisper Large-v3-Turbo успешно загружена.");
         }
         catch
         {
