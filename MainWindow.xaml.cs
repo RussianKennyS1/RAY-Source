@@ -78,13 +78,13 @@ public partial class MainWindow : Window
         _uiCommandRouter = new UICommandRouter();
 
         _screenOcrService = new ScreenOcrService();
-        _ocrElementFinderService = new OcrElementFinderService(
-            _screenCaptureService, _screenOcrService);
 
         _aiClient = new AIClient();
         _modelManager = new ModelManager(_aiClient);
 
         _screenCaptureService = new ScreenCaptureService();
+        _ocrElementFinderService = new OcrElementFinderService(
+            _screenCaptureService, _screenOcrService);
         _windowDetectionService = new WindowDetectionService();
 
         _transcriptCorrectionService =
