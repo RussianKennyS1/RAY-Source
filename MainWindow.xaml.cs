@@ -340,9 +340,16 @@ public partial class MainWindow : Window
                     }
                     else
                     {
-                        scopedWindows = matchingWindows
+                        // Для поиска выбираем одно наиболее релевантное окно,
+                        // иначе OCR и Vision последовательно проверяют все окна приложения.
+                        var targetWindow = matchingWindows
                             .Where(window => window.IsVisible && !window.IsMinimized)
-                            .ToList();
+                            .OrderByDescending(window => window.IsForeground)
+                            .FirstOrDefault();
+
+                        scopedWindows = targetWindow == null
+                            ? new List<UIWindowInfo>()
+                            : new List<UIWindowInfo> { targetWindow };
 
                         if (scopedWindows.Count == 0)
                         {
