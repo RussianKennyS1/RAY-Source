@@ -1752,74 +1752,42 @@ public partial class MainWindow : Window
                 ActivityText.Text = "Слушаю тебя...";
                 AIStatusText.Text = "Ожидаю речь";
 
+                var recognitionTimer = Stopwatch.StartNew();
+
                 string recognizedText =
                     await _voiceInputService.ListenForUtteranceAsync(token);
 
+                recognitionTimer.Stop();
                 token.ThrowIfCancellationRequested();
 
                 if (string.IsNullOrWhiteSpace(recognizedText))
                     continue;
 
-                // Сохраняем отдельно результат Whisper и результат Qwen,
-                // чтобы видеть, на каком этапе искажается смешанная речь.
+                // В непрерывном режиме отправляем результат Whisper напрямую.
+                // Второй последовательный вызов Qwen для коррекции заметно увеличивал задержку.
                 string finalText = recognizedText;
-                string correctionStatus = "Qwen не запускалась";
 
-                try
-                {
-                    ActivityText.Text = "Уточняю русско-английскую транскрипцию...";
-                    AIStatusText.Text = "Qwen проверяет смешанную речь";
+                AIStatusText.ToolTip =
+                    $"WHISPER: {recognizedText}\n\n" +
+                    $"Время записи и ожидания конца фразы: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
+                    $"Время распознавания Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с\n" +
+                    $"Общее время этапа распознавания: {recognitionTimer.Elapsed.TotalSeconds:F2} с\n" +
+                    $"Коррекция Qwen пропущена для ускорения голосового диалога.";
 
-                    var correction =
-                        await _transcriptCorrectionService.CorrectWithDiagnosticsAsync(
-                            _selectedModel,
-                            recognizedText,
-                            token);
+                ActivityText.Text = "Речь распознана, отправляю запрос...";
+                AIStatusText.Text =
+                    $"Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F1} с | без промежуточной коррекции";
 
-                    finalText = correction.CorrectedText;
-
-                    correctionStatus = correction.WasCorrectionAccepted
-                        ? "Результат Qwen принят."
-                        : "Результат Qwen отклонён: " + correction.RejectionReason;
-
-                    if (!correction.WasCorrectionAccepted)
-                    {
-                        ActivityText.Text = "Использую исходный текст Whisper";
-                    }
-
-                    // Наведи курсор на статус справа, чтобы сравнить оба текста.
-                    AIStatusText.ToolTip =
-                        $"WHISPER (исходный текст):\n{correction.OriginalText}\n\n" +
-                        $"QWEN (результат коррекции):\n" +
-                        $"{correction.CandidateText}\n\n" +
-                        $"РЕШЕНИЕ: {correctionStatus}";
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    finalText = recognizedText;
-                    correctionStatus = "Корректор недоступен: " + ex.Message;
-
-                    AIStatusText.ToolTip =
-                        $"WHISPER (исходный текст):\n{recognizedText}\n\n" +
-                        $"QWEN: ошибка коррекции\n{ex.Message}";
-                    ActivityText.Text = "Использую исходное распознавание Whisper";
-                    AIStatusText.Text = correctionStatus;
-                }
-
-                if (string.IsNullOrWhiteSpace(finalText))
-                    finalText = recognizedText;
-
-                ActivityText.Text = "Отправляю запрос...";
-                AIStatusText.Text = "R.A.Y. обрабатывает речь (наведи для сравнения)";
+                var responseTimer = Stopwatch.StartNew();
 
                 await SendMessageAsync(
                     finalText,
                     speakResponse: true,
                     cancellationToken: token);
+
+                responseTimer.Stop();
+                AIStatusText.ToolTip +=
+                    $"\n\nВремя обработки и ответа R.A.Y.: {responseTimer.Elapsed.TotalSeconds:F2} с.";
 
                 token.ThrowIfCancellationRequested();
             }
