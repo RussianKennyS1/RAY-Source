@@ -550,6 +550,7 @@ public sealed class VoiceInputService : IDisposable
             }
 
             float rms = MathF.Sqrt(sum / count);
+            AudioLevelUpdated?.Invoke(Math.Clamp(rms * 8f, 0f, 1f));
 
             lock (audioLock)
             {
