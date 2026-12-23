@@ -130,13 +130,20 @@ public sealed class UIElementFinderService
 
         // Если приложение не указано, берём активное окно. Если активным
         // оказалось само окно R.A.Y., выбираем первое доступное окно за ним.
-        var candidateWindows = parsed.Application != null
-            ? availableWindows
-            : new List<UIWindowInfo>
-            {
-                availableWindows.FirstOrDefault(window => window.IsForeground)
-                    ?? availableWindows.FirstOrDefault()
-            }.Where(window => window != null).ToList();
+        List<UIWindowInfo> candidateWindows;
+        if (parsed.Application != null)
+        {
+            candidateWindows = availableWindows;
+        }
+        else
+        {
+            var activeWindow = availableWindows.FirstOrDefault(window => window.IsForeground)
+                ?? availableWindows.FirstOrDefault();
+
+            candidateWindows = activeWindow == null
+                ? new List<UIWindowInfo>()
+                : new List<UIWindowInfo> { activeWindow };
+        }
 
         var results = new List<UIElementSearchResult>();
 
