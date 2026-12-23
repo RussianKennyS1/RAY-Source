@@ -26,6 +26,19 @@ public sealed class TextToSpeechService : IDisposable
 
     public float Volume { get; set; } = 1.0f;
 
+    public int SelectedDeviceNumber { get; set; } = -1;
+
+    public static List<(int Id, string Name)> GetAvailableOutputDevices()
+    {
+        var devices = new List<(int Id, string Name)>();
+        for (int i = 0; i < WaveOut.DeviceCount; i++)
+        {
+            var capabilities = WaveOut.GetCapabilities(i);
+            devices.Add((i, capabilities.ProductName));
+        }
+        return devices;
+    }
+
     // 1.0 = обычная скорость.
     // Меньше 1.0 = медленнее.
     // Больше 1.0 = быстрее.
@@ -239,7 +252,10 @@ public sealed class TextToSpeechService : IDisposable
             Volume = Math.Clamp(Volume, 0f, 1f)
         };
 
-        var output = new WaveOutEvent();
+        var output = new WaveOutEvent
+        {
+            DeviceNumber = SelectedDeviceNumber
+        };
 
         var completion = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
