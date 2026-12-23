@@ -3,6 +3,7 @@ using RAY.Models;
 using RAY.Services;
 using System;
 using System.Linq;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -246,12 +247,12 @@ public sealed class MemoryWindow : Window
         {
             ItemsSource = new[]
             {
-                "General",
-                "Preferences",
-                "Projects",
-                "Work",
-                "Technology",
-                "Other"
+                new MemoryCategory("General", "Общее", "Общие сведения и контекст, который не относится к другим разделам."),
+                new MemoryCategory("Preferences", "Предпочтения", "Стиль общения, привычки и предпочтения в работе с R.A.Y."),
+                new MemoryCategory("Projects", "Проекты", "Разрабатываемые проекты, цели, решения и текущий прогресс."),
+                new MemoryCategory("Work", "Работа", "Профессиональная деятельность, рабочие задачи и навыки."),
+                new MemoryCategory("Technology", "Технологии", "Устройства, программы, технические настройки и инструменты."),
+                new MemoryCategory("Other", "Другое", "Полезные сведения, которые не подходят к остальным категориям.")
             },
             SelectedIndex = 0,
             Margin = new Thickness(0, 0, 0, 12),
@@ -274,6 +275,8 @@ public sealed class MemoryWindow : Window
 
         itemStyle.Setters.Add(
             new Setter(Control.PaddingProperty, new Thickness(12, 9, 12, 9)));
+        itemStyle.Setters.Add(
+            new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
 
         itemStyle.Setters.Add(
             new Setter(Control.BorderThicknessProperty, new Thickness(0)));
@@ -339,6 +342,12 @@ public sealed class MemoryWindow : Window
             {
                 RelativeSource = RelativeSource.TemplatedParent
             });
+        selectedContent.SetBinding(
+            ContentPresenter.ContentTemplateProperty,
+            new Binding("SelectionBoxItemTemplate")
+            {
+                RelativeSource = RelativeSource.TemplatedParent
+            });
 
         selectedContent.SetValue(
             ContentPresenter.MarginProperty,
@@ -369,7 +378,9 @@ public sealed class MemoryWindow : Window
         toggle.SetValue(Control.BackgroundProperty, Brushes.Transparent);
         toggle.SetValue(Control.BorderThicknessProperty, new Thickness(0));
         toggle.SetValue(Control.FocusableProperty, false);
-        toggle.SetValue(UIElement.OpacityProperty, 0.01);
+        toggle.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
+        toggle.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Stretch);
+        toggle.SetValue(Control.OpacityProperty, 0.01);
 
         rootGrid.AppendChild(toggle);
 
@@ -381,6 +392,12 @@ public sealed class MemoryWindow : Window
         popup.SetValue(Popup.PlacementProperty, PlacementMode.Bottom);
         popup.SetValue(Popup.AllowsTransparencyProperty, true);
         popup.SetValue(Popup.FocusableProperty, false);
+        popup.SetBinding(
+            FrameworkElement.WidthProperty,
+            new Binding("ActualWidth")
+            {
+                RelativeSource = RelativeSource.TemplatedParent
+            });
 
         popup.SetBinding(
             Popup.IsOpenProperty,
@@ -424,6 +441,7 @@ public sealed class MemoryWindow : Window
         template.VisualTree = rootGrid;
 
         _categoryBox.Template = template;
+        _categoryBox.ItemTemplate = CreateCategoryTemplate();
 
         editorPanel.Children.Add(_categoryBox);
 
@@ -500,6 +518,30 @@ public sealed class MemoryWindow : Window
         RefreshMemoryList();
     }
 
+    private static DataTemplate CreateCategoryTemplate()
+    {
+        var template = new DataTemplate(typeof(MemoryCategory));
+        var panel = new FrameworkElementFactory(typeof(StackPanel));
+
+        var title = new FrameworkElementFactory(typeof(TextBlock));
+        title.SetBinding(TextBlock.TextProperty, new Binding(nameof(MemoryCategory.DisplayName)));
+        title.SetValue(TextBlock.ForegroundProperty, TextBrush);
+        title.SetValue(TextBlock.FontSizeProperty, 13.0);
+        title.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+
+        var description = new FrameworkElementFactory(typeof(TextBlock));
+        description.SetBinding(TextBlock.TextProperty, new Binding(nameof(MemoryCategory.Description)));
+        description.SetValue(TextBlock.ForegroundProperty, MutedBrush);
+        description.SetValue(TextBlock.FontSizeProperty, 10.5);
+        description.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        description.SetValue(TextBlock.MarginProperty, new Thickness(0, 3, 0, 0));
+
+        panel.AppendChild(title);
+        panel.AppendChild(description);
+        template.VisualTree = panel;
+        return template;
+    }
+
     private static DataTemplate CreateMemoryTemplate()
     {
         var template = new DataTemplate(typeof(MemoryEntry));
@@ -519,7 +561,10 @@ public sealed class MemoryWindow : Window
 
         category.SetBinding(
             TextBlock.TextProperty,
-            new Binding("Category"));
+            new Binding("Category")
+            {
+                Converter = new MemoryCategoryNameConverter()
+            });
 
         category.SetValue(TextBlock.ForegroundProperty, AccentBrush);
         category.SetValue(TextBlock.FontSizeProperty, 10.0);
@@ -536,7 +581,19 @@ public sealed class MemoryWindow : Window
         content.SetValue(TextBlock.ForegroundProperty, TextBrush);
         content.SetValue(TextBlock.FontSizeProperty, 12.0);
 
+        var categoryDescription = new FrameworkElementFactory(typeof(TextBlock));
+        categoryDescription.SetBinding(
+            TextBlock.TextProperty,
+            new Binding("Category")
+            {
+                Converter = new MemoryCategoryDescriptionConverter()
+            });
+        categoryDescription.SetValue(TextBlock.ForegroundProperty, MutedBrush);
+        categoryDescription.SetValue(TextBlock.FontSizeProperty, 10.0);
+        categoryDescription.SetValue(TextBlock.MarginProperty, new Thickness(0, 2, 0, 0));
+
         panel.AppendChild(category);
+        panel.AppendChild(categoryDescription);
         panel.AppendChild(content);
 
         card.AppendChild(panel);
@@ -595,6 +652,50 @@ public sealed class MemoryWindow : Window
         return template;
     }
 
+    private sealed record MemoryCategory(string Value, string DisplayName, string Description);
+
+    private sealed class MemoryCategoryNameConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            string key = value?.ToString() ?? string.Empty;
+            return key switch
+            {
+                "General" => "Общее",
+                "Preferences" => "Предпочтения",
+                "Projects" => "Проекты",
+                "Work" => "Работа",
+                "Technology" => "Технологии",
+                "Other" => "Другое",
+                _ => key
+            };
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+            Binding.DoNothing;
+    }
+
+    private sealed class MemoryCategoryDescriptionConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            string key = value?.ToString() ?? string.Empty;
+            return key switch
+            {
+                "General" => "Общие сведения и контекст.",
+                "Preferences" => "Стиль общения и личные предпочтения.",
+                "Projects" => "Проекты, цели, решения и прогресс.",
+                "Work" => "Рабочие задачи, деятельность и навыки.",
+                "Technology" => "Устройства, программы и технические настройки.",
+                "Other" => "Полезные сведения из других областей.",
+                _ => string.Empty
+            };
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+            Binding.DoNothing;
+    }
+
     private static SolidColorBrush Brush(string color)
     {
         var brush = new SolidColorBrush(
@@ -630,7 +731,7 @@ public sealed class MemoryWindow : Window
             return;
         }
 
-        string category = _categoryBox.SelectedItem as string ?? "General";
+        string category = (_categoryBox.SelectedItem as MemoryCategory)?.Value ?? "General";
 
         await _chatService.AddMemoryAsync(category, content);
 
