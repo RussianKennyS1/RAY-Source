@@ -203,6 +203,8 @@ public sealed class UIElementFinderService
             .ToList();
     }
 
+    public bool HasApplicationTarget(string query) => ParseQuery(query).Application != null;
+
     public string DescribeWindowAvailability(string query)
     {
         var parsed = ParseQuery(query);
