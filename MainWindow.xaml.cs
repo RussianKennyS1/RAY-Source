@@ -13,6 +13,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Diagnostics;
 using System.IO;
 using Microsoft.Win32;
@@ -2683,31 +2684,86 @@ public partial class MainWindow : Window
     {
         var menu = new ContextMenu
         {
-            Background = new SolidColorBrush(Color.FromRgb(25, 25, 25)),
+            Background = new SolidColorBrush(Color.FromRgb(24, 24, 24)),
             Foreground = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.FromRgb(55, 55, 55)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(54, 54, 54)),
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(5)
+            Padding = new Thickness(5),
+            HasDropShadow = false,
+            SnapsToDevicePixels = true
         };
 
-        AddAttachmentMenuItem(menu, "Прикрепить файл", "Все файлы|*.*");
-        AddAttachmentMenuItem(menu, "Добавить изображение", "Изображения|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp");
-        AddAttachmentMenuItem(menu, "Добавить видео", "Видео|*.mp4;*.mkv;*.avi;*.mov;*.webm");
+        var menuBorder = new FrameworkElementFactory(typeof(Border));
+        menuBorder.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(24, 24, 24)));
+        menuBorder.SetValue(Border.BorderBrushProperty, new SolidColorBrush(Color.FromRgb(54, 54, 54)));
+        menuBorder.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        menuBorder.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+        var menuItems = new FrameworkElementFactory(typeof(ItemsPresenter));
+        menuItems.SetValue(ItemsPresenter.MarginProperty, new Thickness(3));
+        menuBorder.AppendChild(menuItems);
+        menu.Template = new ControlTemplate(typeof(ContextMenu)) { VisualTree = menuBorder };
+
+        var itemStyle = new Style(typeof(MenuItem));
+        itemStyle.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.White));
+        itemStyle.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+        itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 9, 18, 9)));
+        itemStyle.Setters.Add(new Setter(Control.FontSizeProperty, 12d));
+        itemStyle.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+        itemStyle.Setters.Add(new Setter(Control.TemplateProperty, CreateAttachmentMenuItemTemplate()));
+        menu.Resources[typeof(MenuItem)] = itemStyle;
+
+        AddAttachmentMenuItem(menu, "＋", "Прикрепить файл", "Все файлы|*.*");
+        AddAttachmentMenuItem(menu, "▧", "Добавить изображение", "Изображения|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp");
+        AddAttachmentMenuItem(menu, "▶", "Добавить видео", "Видео|*.mp4;*.mkv;*.avi;*.mov;*.webm");
 
         menu.PlacementTarget = sender as UIElement;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
         menu.IsOpen = true;
     }
 
-    private void AddAttachmentMenuItem(ContextMenu menu, string title, string filter)
+    private static ControlTemplate CreateAttachmentMenuItemTemplate()
     {
-        var item = new MenuItem
+        var root = new FrameworkElementFactory(typeof(Border));
+        root.Name = "MenuItemBorder";
+        root.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        root.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+        root.SetValue(Border.PaddingProperty, new Thickness(10, 8, 14, 8));
+
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(ContentPresenter.ContentSourceProperty, "Header");
+        content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        root.AppendChild(content);
+
+        var template = new ControlTemplate(typeof(MenuItem)) { VisualTree = root };
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(48, 48, 48)), "MenuItemBorder"));
+        template.Triggers.Add(hover);
+        var pressed = new Trigger { Property = MenuItem.IsPressedProperty, Value = true };
+        pressed.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(62, 62, 62)), "MenuItemBorder"));
+        template.Triggers.Add(pressed);
+        return template;
+    }
+
+    private void AddAttachmentMenuItem(ContextMenu menu, string symbol, string title, string filter)
+    {
+        var header = new StackPanel { Orientation = Orientation.Horizontal };
+        header.Children.Add(new TextBlock
         {
-            Header = title,
+            Text = symbol,
+            Width = 25,
+            Foreground = new SolidColorBrush(Color.FromRgb(190, 190, 190)),
+            FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        header.Children.Add(new TextBlock
+        {
+            Text = title,
             Foreground = Brushes.White,
-            Background = Brushes.Transparent,
-            Padding = new Thickness(12, 8, 24, 8)
-        };
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        var item = new MenuItem { Header = header };
         item.Click += (_, _) =>
         {
             var dialog = new OpenFileDialog
@@ -2761,38 +2817,43 @@ public partial class MainWindow : Window
         {
             var chip = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(38, 38, 38)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(65, 65, 65)),
+                Background = new SolidColorBrush(Color.FromRgb(29, 29, 29)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(57, 57, 57)),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(8, 5, 6, 5),
-                Margin = new Thickness(0, 0, 7, 5),
-                MaxWidth = 260
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(7),
+                Margin = new Thickness(0, 0, 8, 7),
+                MaxWidth = 230
             };
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new TextBlock
+            var content = new StackPanel { Orientation = Orientation.Vertical };
+            var topRow = new Grid { Margin = new Thickness(0, 0, 0, 5) };
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var name = new TextBlock
             {
-                Text = "📎 " + Path.GetFileName(path),
+                Text = Path.GetFileName(path),
                 Foreground = Brushes.White,
-                FontSize = 11,
+                FontSize = 10,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 205,
-                ToolTip = path
-            });
+                ToolTip = path,
+                MaxWidth = 185
+            };
+            topRow.Children.Add(name);
 
             var remove = new Button
             {
                 Content = "×",
                 Width = 20,
                 Height = 20,
-                Margin = new Thickness(7, 0, 0, 0),
                 Padding = new Thickness(0),
                 Background = Brushes.Transparent,
                 Foreground = new SolidColorBrush(Color.FromRgb(165, 165, 165)),
                 BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand,
+                FocusVisualStyle = null,
                 ToolTip = "Убрать вложение"
             };
             remove.Click += (_, _) =>
@@ -2800,10 +2861,106 @@ public partial class MainWindow : Window
                 _pendingAttachments.Remove(path);
                 RefreshAttachmentPanel();
             };
-            row.Children.Add(remove);
-            chip.Child = row;
+            Grid.SetColumn(remove, 1);
+            topRow.Children.Add(remove);
+
+            content.Children.Add(topRow);
+            content.Children.Add(CreateAttachmentPreview(path));
+            chip.Child = content;
             AttachmentPanel.Children.Add(chip);
         }
+    }
+
+    private static FrameworkElement CreateAttachmentPreview(string path)
+    {
+        string extension = Path.GetExtension(path).ToLowerInvariant();
+        var previewBorder = new Border
+        {
+            Width = 200,
+            Height = 82,
+            Background = new SolidColorBrush(Color.FromRgb(18, 18, 18)),
+            CornerRadius = new CornerRadius(7),
+            ClipToBounds = true
+        };
+
+        if (extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp")
+        {
+            try
+            {
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                bitmap.UriSource = new Uri(path, UriKind.Absolute);
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.DecodePixelWidth = 400;
+                bitmap.EndInit();
+                bitmap.Freeze();
+
+                previewBorder.Child = new Image
+                {
+                    Source = bitmap,
+                    Stretch = Stretch.UniformToFill,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                return previewBorder;
+            }
+            catch
+            {
+                // Если формат не удалось декодировать, ниже покажем нейтральную заглушку.
+            }
+        }
+
+        if (extension is ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm")
+        {
+            var video = new MediaElement
+            {
+                Source = new Uri(path, UriKind.Absolute),
+                LoadedBehavior = MediaState.Manual,
+                UnloadedBehavior = MediaState.Stop,
+                Stretch = Stretch.UniformToFill,
+                IsMuted = true,
+                ScrubbingEnabled = true
+            };
+            video.MediaOpened += (_, _) =>
+            {
+                video.Position = TimeSpan.Zero;
+                video.Pause();
+            };
+            video.MediaFailed += (_, _) =>
+            {
+                previewBorder.Child = CreateFileFallback("▶", "Видеофайл");
+            };
+            previewBorder.Child = video;
+            video.Loaded += (_, _) => video.Play();
+            return previewBorder;
+        }
+
+        previewBorder.Child = CreateFileFallback("▤", "Файл");
+        return previewBorder;
+    }
+
+    private static FrameworkElement CreateFileFallback(string symbol, string label)
+    {
+        var stack = new StackPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        stack.Children.Add(new TextBlock
+        {
+            Text = symbol,
+            Foreground = new SolidColorBrush(Color.FromRgb(180, 180, 180)),
+            FontSize = 22,
+            HorizontalAlignment = HorizontalAlignment.Center
+        });
+        stack.Children.Add(new TextBlock
+        {
+            Text = label,
+            Foreground = new SolidColorBrush(Color.FromRgb(130, 130, 130)),
+            FontSize = 10,
+            HorizontalAlignment = HorizontalAlignment.Center
+        });
+        return stack;
     }
 
     private string BuildAttachmentPrompt(string message)
