@@ -90,7 +90,8 @@ public sealed class AIClient
         string model,
         string prompt,
         byte[] imageBytes,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int maxTokens = 700)
     {
         if (imageBytes == null || imageBytes.Length == 0)
         {
@@ -159,7 +160,7 @@ public sealed class AIClient
             model,
             messages,
             temperature = 0.2,
-            max_tokens = 1200,
+            max_tokens = Math.Clamp(maxTokens, 128, 1200),
             stream = false
         };
 
