@@ -1,0 +1,200 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace RAY.Services;
+
+public sealed class OcrElementSearchResult
+{
+    public string Text { get; init; } = string.Empty;
+    public int MonitorIndex { get; init; }
+    public int X { get; init; }
+    public int Y { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public float Confidence { get; init; }
+    public int Score { get; init; }
+
+    public int CenterX => X + Width / 2;
+    public int CenterY => Y + Height / 2;
+}
+
+public sealed class OcrElementFinderService
+{
+    private static readonly HashSet<string> IgnoredWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "найди", "найти", "отыщи", "покажи", "где", "находится",
+        "наведи", "перемести", "курсор", "мышь", "нажми", "кликни",
+        "щелкни", "и", "на", "в", "во", "для", "мне", "пожалуйста",
+        "кнопка", "кнопку", "кнопки", "элемент", "интерфейса",
+        "приложении", "приложение", "окне", "окно", "the", "find",
+        "show", "click", "button", "please", "in", "on"
+    };
+
+    private readonly ScreenCaptureService _capture;
+    private readonly ScreenOcrService _ocr;
+
+    public OcrElementFinderService(
+        ScreenCaptureService capture,
+        ScreenOcrService ocr)
+    {
+        _capture = capture;
+        _ocr = ocr;
+    }
+
+    public async Task<List<OcrElementSearchResult>> FindAsync(
+        string query,
+        int maxResults = 10,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return new List<OcrElementSearchResult>();
+
+        maxResults = Math.Clamp(maxResults, 1, 30);
+
+        string[] terms = Normalize(query)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(word => !IgnoredWords.Contains(word))
+            .Where(word => word.Length > 1)
+            .ToArray();
+
+        if (terms.Length == 0)
+            return new List<OcrElementSearchResult>();
+
+        var monitors = _capture.GetMonitors();
+        var results = new List<OcrElementSearchResult>();
+
+        foreach (var monitor in monitors)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            byte[] image = await Task.Run(
+                () => _capture.CaptureMonitorAsPng(monitor.Index),
+                cancellationToken);
+
+            OcrResult recognized = await _ocr.RecognizeAsync(
+                image,
+                cancellationToken);
+
+            var words = recognized.Words
+                .Where(word => word.Confidence >= 25)
+                .OrderBy(word => word.Y)
+                .ThenBy(word => word.X)
+                .ToList();
+
+            // Объединяем слова одной строки, чтобы искать фразы,
+            // а не только отдельные OCR-токены.
+            var lines = new List<List<OcrWord>>();
+            foreach (var word in words)
+            {
+                var line = lines.FirstOrDefault(existing =>
+                    Math.Abs(existing.Average(item => item.Y + item.Height / 2.0) -
+                             (word.Y + word.Height / 2.0)) <=
+                    Math.Max(10, word.Height * 0.65));
+
+                if (line == null)
+                {
+                    line = new List<OcrWord>();
+                    lines.Add(line);
+                }
+
+                line.Add(word);
+            }
+
+            foreach (var line in lines)
+            {
+                line.Sort((a, b) => a.X.CompareTo(b.X));
+                string lineText = Normalize(string.Join(" ", line.Select(w => w.Text)));
+
+                int matched = terms.Count(term =>
+                    lineText.Contains(term, StringComparison.OrdinalIgnoreCase));
+
+                if (matched == 0)
+                    continue;
+
+                // Если запрос содержит несколько значимых слов, требуем
+                // совпадение большей части, чтобы не тыкать наугад.
+                int required = terms.Length == 1
+                    ? 1
+                    : Math.Max(1, (int)Math.Ceiling(terms.Length * 0.6));
+
+                if (matched < required)
+                    continue;
+
+                var matchedWords = line.Where(word =>
+                    terms.Any(term => Normalize(word.Text).Contains(term, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+
+                if (matchedWords.Count == 0)
+                    continue;
+
+                int left = matchedWords.Min(w => w.X);
+                int top = matchedWords.Min(w => w.Y);
+                int right = matchedWords.Max(w => w.X + w.Width);
+                int bottom = matchedWords.Max(w => w.Y + w.Height);
+
+                float confidence = matchedWords.Average(w => w.Confidence);
+                int score = matched * 100 + (int)confidence;
+
+                results.Add(new OcrElementSearchResult
+                {
+                    Text = string.Join(" ", matchedWords.OrderBy(w => w.X).Select(w => w.Text)),
+                    MonitorIndex = monitor.Index,
+                    X = monitor.X + left,
+                    Y = monitor.Y + top,
+                    Width = Math.Max(1, right - left),
+                    Height = Math.Max(1, bottom - top),
+                    Confidence = confidence,
+                    Score = score
+                });
+            }
+        }
+
+        return results
+            .OrderByDescending(result => result.Score)
+            .Take(maxResults)
+            .ToList();
+    }
+
+    public static string FormatResults(
+        string query,
+        IReadOnlyList<OcrElementSearchResult> results)
+    {
+        var output = new StringBuilder();
+        output.AppendLine("РЕЗУЛЬТАТЫ ПОИСКА OCR");
+        output.AppendLine($"Запрос: {query}");
+
+        if (results.Count == 0)
+        {
+            output.AppendLine("Подходящий текст на экранах не распознан.");
+            return output.ToString();
+        }
+
+        for (int i = 0; i < results.Count; i++)
+        {
+            var result = results[i];
+            output.AppendLine(
+                $"{i + 1}. «{result.Text}» | монитор {result.MonitorIndex + 1} | " +
+                $"X={result.X}, Y={result.Y}, {result.Width}x{result.Height} | " +
+                $"уверенность {result.Confidence:F0}%");
+        }
+
+        return output.ToString();
+    }
+
+    private static string Normalize(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+
+        var builder = new StringBuilder();
+        foreach (char character in value.ToLowerInvariant())
+            builder.Append(char.IsLetterOrDigit(character) ? character : ' ');
+
+        return string.Join(" ", builder.ToString().Split(
+            ' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+}
