@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private readonly UIAutomationService _uiAutomationService;
     private readonly UIElementFinderService _uiElementFinderService;
     private readonly UIActionService _uiActionService;
+    private readonly OcrElementFinderService _ocrElementFinderService;
     private readonly UICommandRouter _uiCommandRouter;
 
     private readonly MouseControlService _mouseControlService;
@@ -77,6 +78,8 @@ public partial class MainWindow : Window
         _uiCommandRouter = new UICommandRouter();
 
         _screenOcrService = new ScreenOcrService();
+        _ocrElementFinderService = new OcrElementFinderService(
+            _screenCaptureService, _screenOcrService);
 
         _aiClient = new AIClient();
         _modelManager = new ModelManager(_aiClient);
@@ -250,21 +253,106 @@ public partial class MainWindow : Window
 
             if (results == null || results.Count == 0)
             {
-                string availability = await Task.Run(
-                    () => _uiElementFinderService.DescribeWindowAvailability(command.Target),
-                    cancellationToken);
+                if (_uiElementFinderService.HasApplicationTarget(command.Target))
+                {
+                    string availability = await Task.Run(
+                        () => _uiElementFinderService.DescribeWindowAvailability(command.Target),
+                        cancellationToken);
 
-                responseMessage.Text = !string.IsNullOrWhiteSpace(availability)
-                    ? availability + "\n\nЭлемент интерфейса не найден через UI Automation."
-                    : "Не удалось найти подходящий элемент интерфейса.\n\n" +
-                      "Приложение может быть свёрнуто, элемент может быть скрыт " +
-                      "или приложение не предоставляет дерево UI Automation.";
+                    responseMessage.Text = !string.IsNullOrWhiteSpace(availability)
+                        ? availability + "\n\nЭлемент интерфейса не найден через UI Automation. " +
+                          "OCR не запускался, чтобы не искать похожий текст в другом приложении."
+                        : "Указанное приложение не обнаружено среди открытых окон.";
 
-                ActivityText.Text = "Элемент не найден";
-                AIStatusText.Text = "Проверено состояние окна";
-            }
-            {
-                // Проверяем неоднозначные результаты.
+                    ActivityText.Text = "Элемент не найден";
+                    AIStatusText.Text = "Проверено состояние окна";
+                }
+                else
+                {
+                    ActivityText.Text = "Резервный поиск OCR...";
+                    AIStatusText.Text = "R.A.Y. Vision / OCR";
+
+                    var ocrResults = await _ocrElementFinderService.FindAsync(
+                        command.Target,
+                        10,
+                        cancellationToken);
+
+                    if (ocrResults.Count == 0)
+                    {
+                        responseMessage.Text =
+                            "UI Automation не нашёл элемент, и OCR не обнаружил подходящий текст на экранах.";
+                        ActivityText.Text = "Элемент не найден";
+                        AIStatusText.Text = "UI Automation + OCR";
+                    }
+                    else if (ocrResults.Count > 1 &&
+                             ocrResults[0].Score - ocrResults[1].Score < 35)
+                    {
+                        responseMessage.Text =
+                            "OCR обнаружил несколько похожих областей. Не буду нажимать наугад.\n\n" +
+                            OcrElementFinderService.FormatResults(command.Target, ocrResults);
+                        ActivityText.Text = "Нужно уточнение";
+                        AIStatusText.Text = "Несколько OCR-совпадений";
+                    }
+                    else
+                    {
+                        var target = ocrResults[0];
+                        string actionResult;
+
+                        switch (command.Type)
+                        {
+                            case UIActionType.Find:
+                            case UIActionType.Hover:
+                                actionResult = await _uiActionService.HoverAtAsync(
+                                    target.CenterX,
+                                    target.CenterY,
+                                    target.Text,
+                                    cancellationToken);
+                                break;
+
+                            case UIActionType.Click:
+                                bool confirmed = RayDialog.Confirm(
+                                    this,
+                                    "Подтверждение нажатия OCR",
+                                    $"UI Automation не нашёл кнопку. OCR распознал текст:\n\n" +
+                                    $"«{target.Text}»\nКоординаты: {target.CenterX}, {target.CenterY}\n" +
+                                    $"Уверенность OCR: {target.Confidence:F0}%\n\n" +
+                                    "Нажать мышью по центру этой области?",
+                                    "Нажать",
+                                    "Отмена");
+
+                                actionResult = confirmed
+                                    ? await _uiActionService.ClickAtAsync(
+                                        target.CenterX,
+                                        target.CenterY,
+                                        target.Text,
+                                        cancellationToken)
+                                    : "Нажатие по OCR-области отменено.";
+                                break;
+
+                            case UIActionType.Toggle:
+                                actionResult =
+                                    "Переключение по OCR пока не поддерживается: " +
+                                    "OCR распознаёт текст, но не определяет надёжно состояние переключателя.";
+                                break;
+
+                            default:
+                                actionResult = "Неизвестный тип UI-команды.";
+                                break;
+                        }
+
+                        responseMessage.Text =
+                            $"Источник: OCR (резервный поиск)\n" +
+                            $"Распознанный текст: «{target.Text}»\n" +
+                            $"Монитор: {target.MonitorIndex + 1}\n" +
+                            $"Координаты: {target.CenterX}, {target.CenterY}\n" +
+                            $"Уверенность: {target.Confidence:F0}%\n\n" +
+                            actionResult;
+
+                        ActivityText.Text = "OCR-поиск завершён";
+                        AIStatusText.Text = "R.A.Y. Vision / OCR";
+                    }
+                }
+            }.
                 if (results.Count > 1)
                 {
                     double firstScore = results[0].Score;
