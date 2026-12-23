@@ -2871,6 +2871,21 @@ public partial class MainWindow : Window
         FrameworkElement BuildContent()
         {
             var root = new Grid();
+
+            // Border.ClipToBounds clips only to a rectangle. Clip the complete
+            // window content to a rounded geometry so the title bar cannot
+            // paint square corners over the rounded outer frame.
+            var windowClip = new RectangleGeometry
+            {
+                RadiusX = 14,
+                RadiusY = 14
+            };
+            root.Clip = windowClip;
+            root.SizeChanged += (_, args) =>
+            {
+                windowClip.Rect = new Rect(root.RenderSize);
+            };
+
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(42) });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
