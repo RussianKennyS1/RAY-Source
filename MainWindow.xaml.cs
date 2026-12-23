@@ -346,7 +346,8 @@ public partial class MainWindow : Window
             Foreground = bright,
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
-            Cursor = Cursors.Hand
+            Cursor = Cursors.Hand,
+            Template = CreateSettingsButtonTemplate()
         };
         cancel.Click += (_, _) => dialog.Close();
 
@@ -360,7 +361,8 @@ public partial class MainWindow : Window
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
             FontWeight = FontWeights.SemiBold,
-            Cursor = Cursors.Hand
+            Cursor = Cursors.Hand,
+            Template = CreateSettingsButtonTemplate()
         };
         save.Click += (_, _) =>
         {
@@ -408,12 +410,37 @@ public partial class MainWindow : Window
         dialog.ShowDialog();
     }
 
+    private static ControlTemplate CreateSettingsButtonTemplate()
+    {
+        var template = new ControlTemplate(typeof(Button));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+        border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(content);
+        template.VisualTree = border;
+        return template;
+    }
+
     private static ComboBox CreateAudioDeviceCombo(
         List<AudioDeviceOption> options, int selectedDevice)
     {
         return new ComboBox
         {
             ItemsSource = options,
+            Style = Application.Current.MainWindow?.TryFindResource(typeof(ComboBox)) as Style,
+            ItemContainerStyle = Application.Current.MainWindow?.TryFindResource(typeof(ComboBoxItem)) as Style,
             DisplayMemberPath = nameof(AudioDeviceOption.Name),
             SelectedValuePath = nameof(AudioDeviceOption.Id),
             SelectedValue = selectedDevice,
