@@ -229,12 +229,20 @@ public sealed class VoiceInputService : IDisposable
 
             StatusChanged?.Invoke(
                 $"Whisper Runtime: {runtime}");
-            // Let Whisper detect the dominant spoken language from the audio.
-            // A bilingual English-heavy prompt biases the decoder and can make
-            // Russian sentences come back entirely in English.
+            // R.A.Y. is primarily used in Russian. Automatic language detection
+            // on short chunks can mistake Russian speech with English folder names
+            // for another language and produce mixed-script hallucinations.
+            // Keep Russian as the decoding language while allowing common Windows
+            // folder and application names to remain in English.
             _processor = _factory.CreateBuilder()
-                .WithLanguage("auto")
-                .Build();;
+                .WithLanguage("ru")
+                .WithPrompt(
+                    "Русская разговорная речь. Внутри русских фраз могут встречаться " +
+                    "английские названия папок Windows и приложений: Users, user, " +
+                    "Downloads, Desktop, Documents, Pictures, Videos, Windows, " +
+                    "Steam, Discord, Visual Studio, PowerShell.")
+                .WithCarryInitialPrompt(true)
+                .Build();
 
             StatusChanged?.Invoke(
                 "Whisper Small Multilingual успешно загружена.");
