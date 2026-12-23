@@ -181,8 +181,7 @@
                                 IsHitTestVisible="False"/>
 
                             <ToggleButton
-                                Width="36"
-                                HorizontalAlignment="Right"
+                                HorizontalAlignment="Stretch"
                                 VerticalAlignment="Stretch"
                                 Background="Transparent"
                                 BorderThickness="0"
