@@ -2349,11 +2349,44 @@ public partial class MainWindow : Window
         await InitializeAIAsync();
     }
 
+    private enum ConnectionState
+    {
+        Checking,
+        Connected,
+        Disconnected
+    }
+
+    private void SetConnectionStatus(string text, ConnectionState state)
+    {
+        ConnectionStatusText.Text = text;
+
+        var (background, border, dot, foreground) = state switch
+        {
+            ConnectionState.Connected =>
+                ("#123A2B", "#1D7653", "#35D399", "#8BE8BE"),
+
+            ConnectionState.Disconnected =>
+                ("#401F22", "#8C343B", "#FF626B", "#FF9A9F"),
+
+            _ =>
+                ("#302A1B", "#80652A", "#F5C451", "#F5D98A")
+        };
+
+        ConnectionStatusBadge.Background = new SolidColorBrush(
+            (Color)ColorConverter.ConvertFromString(background)!);
+        ConnectionStatusBadge.BorderBrush = new SolidColorBrush(
+            (Color)ColorConverter.ConvertFromString(border)!);
+        ConnectionStatusIndicator.Fill = new SolidColorBrush(
+            (Color)ColorConverter.ConvertFromString(dot)!);
+        ConnectionStatusText.Foreground = new SolidColorBrush(
+            (Color)ColorConverter.ConvertFromString(foreground)!);
+    }
+
     private async Task InitializeAIAsync()
     {
         _isInitializing = true;
 
-        ConnectionStatusText.Text = " ПРОВЕРКА...";
+        SetConnectionStatus(" ПРОВЕРКА...", ConnectionState.Checking);
         AIStatusText.Text = "Загрузка локальной памяти...";
         AIModelNameText.Text = "Поиск моделей";
 
@@ -2383,7 +2416,7 @@ public partial class MainWindow : Window
 
             _selectedModel = models[ModelSelector.SelectedIndex];
 
-            ConnectionStatusText.Text = " ПОДКЛЮЧЕНО";
+            SetConnectionStatus(" ПОДКЛЮЧЕНО", ConnectionState.Connected);
             AIModelNameText.Text = _selectedModel;
             AIStatusText.Text = $"Доступно моделей: {models.Count}";
 
@@ -2394,7 +2427,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            ConnectionStatusText.Text = " НЕТ СВЯЗИ";
+            SetConnectionStatus(" НЕТ СВЯЗИ", ConnectionState.Disconnected);
             AIModelNameText.Text = "Модель не подключена";
             AIStatusText.Text = "Ошибка инициализации";
 
