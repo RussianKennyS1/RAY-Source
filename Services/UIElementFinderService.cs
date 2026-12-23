@@ -121,6 +121,9 @@ public sealed class UIElementFinderService
             .Where(window =>
                 !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
                 !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
+            // Если приложение не названо, ищем в активном окне,
+            // а не обходим UI-деревья всех приложений на компьютере.
+            .Where(window => parsed.Application != null || window.IsForeground)
             .Where(window => ApplicationMatches(
                 Normalize(window.Title),
                 window.ProcessId,
@@ -164,30 +167,33 @@ public sealed class UIElementFinderService
                 }
 
                 int score = 0;
-                bool allTargetsMatched = true;
+                int matchedTerms = 0;
 
                 foreach (var target in parsed.TargetTerms)
                 {
-                    bool nameMatch = target.Any(term =>
-                        Matches(name, term));
-
-                    bool idMatch = target.Any(term =>
-                        Matches(automationId, term));
+                    bool nameMatch = target.Any(term => Matches(name, term));
+                    bool idMatch = target.Any(term => Matches(automationId, term));
 
                     if (!nameMatch && !idMatch)
-                    {
-                        allTargetsMatched = false;
-                        break;
-                    }
+                        continue;
 
-                    score += nameMatch ? 30 : 22;
+                    matchedTerms++;
+                    score += nameMatch ? 34 : 24;
                 }
 
-                if (!allTargetsMatched)
+                // Допускаем естественные формулировки, где часть слов
+                // описывает контекст, а не входит в Accessibility Name.
+                int requiredMatches = parsed.TargetTerms.Count <= 1
+                    ? 1
+                    : Math.Max(1, (int)Math.Ceiling(parsed.TargetTerms.Count * 0.5));
+
+                if (matchedTerms < requiredMatches)
                     continue;
 
+                score -= (parsed.TargetTerms.Count - matchedTerms) * 5;
+
                 if (parsed.ControlTypes.Count > 0)
-                    score += 10;
+                    score += 18;
 
                 if (parsed.Application != null)
                     score += 20;
