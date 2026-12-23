@@ -31,7 +31,7 @@ public sealed class UICommandRouter
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly Regex ClickPattern = new(
-        @"^\s*(?:нажми|кликни|щелкни)\s+(?:на\s+)?(.+?)\s*[.!?]*\s*$",
+        @"^\s*(?:нажми|кликни|щелкни|закрой|закрыть|close)\s+(?:на\s+)?(.+?)\s*[.!?]*\s*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly Regex FindPattern = new(
