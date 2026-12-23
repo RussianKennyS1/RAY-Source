@@ -58,7 +58,6 @@ public partial class MainWindow : Window
     private bool _isVoiceSessionActive;
     private string _dictationBaseText = "";
     private readonly List<Border> _audioBars = new();
-    private double _audioVisualizerPhase;
     private float _audioLevelTarget;
     private float _audioLevelCurrent;
     private readonly System.Windows.Threading.DispatcherTimer _audioVisualizerTimer =
@@ -143,8 +142,11 @@ public partial class MainWindow : Window
         {
             Dispatcher.InvokeAsync(() =>
             {
-                if (AudioVisualizerGrid is not null && _isRecording)
+                if (AudioVisualizerGrid is not null &&
+                    (_isRecording || _isVoiceSessionActive))
+                {
                     UpdateAudioVisualizer(level);
+                }
             });
         };
 
@@ -184,10 +186,10 @@ public partial class MainWindow : Window
 
             var bar = new Border
             {
-                Width = 3,
-                Height = 3,
-                CornerRadius = new CornerRadius(2),
-                Background = new SolidColorBrush(Color.FromRgb(53, 183, 164)),
+                Width = 2,
+                Height = 2.2,
+                CornerRadius = new CornerRadius(1),
+                Background = new SolidColorBrush(Color.FromRgb(174, 174, 174)),
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Opacity = 0.9
@@ -211,26 +213,23 @@ public partial class MainWindow : Window
         if (_audioBars.Count == 0)
             return;
 
+        // Smooth microphone volume so the waveform reacts naturally.
         _audioLevelCurrent +=
             (_audioLevelTarget - _audioLevelCurrent) * 0.32f;
 
-        _audioVisualizerPhase += 0.16;
-
-        for (int i = 0; i < _audioBars.Count; i++)
+        // Move the existing waveform from LEFT to RIGHT.
+        // The newest microphone sample enters at the left edge.
+        for (int i = _audioBars.Count - 1; i > 0; i--)
         {
-            double position = i * 0.43;
-            double wave = 0.18 +
-                0.82 * (0.5 + 0.5 *
-                    Math.Sin(position - _audioVisualizerPhase));
-
-            // A small idle baseline keeps the waveform visible in silence.
-            double height = 3.5 +
-                _audioLevelCurrent * 33 * wave;
-
-            _audioBars[i].Height = Math.Clamp(height, 3.5, 37);
-            _audioBars[i].Opacity =
-                0.58 + Math.Clamp(_audioLevelCurrent, 0f, 1f) * 0.42;
+            _audioBars[i].Height = _audioBars[i - 1].Height;
+            _audioBars[i].Opacity = _audioBars[i - 1].Opacity;
         }
+
+        // A quiet dotted baseline remains visible when nobody is speaking.
+        double height = 2.2 + _audioLevelCurrent * 32.8;
+        _audioBars[0].Height = Math.Clamp(height, 2.2, 35);
+        _audioBars[0].Opacity =
+            0.52 + Math.Clamp(_audioLevelCurrent, 0f, 1f) * 0.48;
     }
 
     // ---------------------------------------------------------
@@ -1843,6 +1842,10 @@ public partial class MainWindow : Window
 
         _isVoiceSessionActive = true;
 
+        UpdateAudioVisualizer(0);
+        _audioVisualizerTimer.Start();
+        AudioVisualizerGrid.Visibility = Visibility.Visible;
+
         VoiceChatButton.Style =
             (Style)FindResource("InputIconButtonActive");
 
@@ -1921,6 +1924,10 @@ public partial class MainWindow : Window
             _textToSpeechService.Stop();
 
             _isVoiceSessionActive = false;
+
+            UpdateAudioVisualizer(0);
+            _audioVisualizerTimer.Stop();
+            AudioVisualizerGrid.Visibility = Visibility.Collapsed;
 
             _voiceSessionCts?.Dispose();
             _voiceSessionCts = null;
