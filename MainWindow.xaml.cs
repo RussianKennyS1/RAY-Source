@@ -55,8 +55,7 @@ public partial class MainWindow : Window
     private bool _isRecording;
     private bool _isVoiceBusy;
     private bool _isVoiceSessionActive;
-    private Stopwatch? _ordinaryVoiceTimer;
-    private CancellationTokenSource? _ordinaryMicCts;
+
 
     // ---------------------------------------------------------
     // КОНСТРУКТОР
@@ -124,6 +123,15 @@ public partial class MainWindow : Window
             {
                 ActivityText.Text = status;
                 AIStatusText.Text = status;
+            });
+        };
+
+        _voiceInputService.AudioLevelUpdated += level =>
+        {
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (AudioLevelBar is not null && _isRecording)
+                    AudioLevelBar.Value = level;
             });
         };
 
@@ -1590,12 +1598,63 @@ public partial class MainWindow : Window
         object sender,
         RoutedEventArgs e)
     {
-        // Повторное нажатие отменяет текущее прослушивание.
-        if (_isRecording && _ordinaryMicCts is not null)
+        // Повторное нажатие завершает диктовку, не удаляя уже распознанный текст.
+        if (_isRecording)
         {
-            _ordinaryMicCts.Cancel();
-            ActivityText.Text = "Останавливаю запись...";
-            AIStatusText.Text = "Отмена голосового ввода";
+            if (!_voiceInputService.IsRecording || _isVoiceBusy)
+                return;
+
+            _isVoiceBusy = true;
+            MicButton.IsEnabled = false;
+
+            try
+            {
+                ActivityText.Text = "Завершаю диктовку...";
+                AIStatusText.Text = "Обрабатываю последний фрагмент";
+
+                string finalText =
+                    await _voiceInputService.StopRecordingAsync();
+
+                if (!string.IsNullOrWhiteSpace(finalText))
+                {
+                    MessageInput.Text = finalText;
+                    MessageInput.CaretIndex = MessageInput.Text.Length;
+                }
+
+                ActivityText.Text = "Диктовка завершена";
+                AIStatusText.Text = "Текст сохранён в поле ввода";
+            }
+            catch (Exception ex)
+            {
+                ActivityText.Text = "Ошибка остановки диктовки";
+                AIStatusText.Text = ex.Message;
+
+                RayDialog.Error(
+                    this,
+                    "R.A.Y. - Голосовая система",
+                    "Не удалось завершить диктовку.\n\n" + ex.Message);
+            }
+            finally
+            {
+                _isRecording = false;
+                _isVoiceBusy = false;
+
+                AudioLevelBar.Value = 0;
+                AudioLevelBar.Visibility = Visibility.Collapsed;
+
+                MicButton.IsEnabled =
+                    !_isGenerating &&
+                    !_isInitializing &&
+                    !_isVoiceSessionActive;
+
+                MicButton.Style =
+                    (Style)FindResource("InputIconButtonInactive");
+                MicButton.ToolTip = "Начать диктовку";
+
+                MessageInput.Focus();
+                MessageInput.CaretIndex = MessageInput.Text.Length;
+            }
+
             return;
         }
 
@@ -1609,88 +1668,46 @@ public partial class MainWindow : Window
 
         _isVoiceBusy = true;
         _isRecording = true;
-        _ordinaryMicCts = new CancellationTokenSource();
-        CancellationToken token = _ordinaryMicCts.Token;
-
-        var totalTimer = Stopwatch.StartNew();
 
         MicButton.IsEnabled = true;
         MicButton.Style =
             (Style)FindResource("InputIconButtonActive");
-        MicButton.ToolTip = "Остановить запись";
+        MicButton.ToolTip = "Остановить диктовку";
 
         MessageInput.Clear();
+        AudioLevelBar.Value = 0;
+        AudioLevelBar.Visibility = Visibility.Visible;
 
         try
         {
-            ActivityText.Text = "Слушаю... Говори обычным голосом.";
-            AIStatusText.Text = "Ожидаю начало речи";
+            ActivityText.Text = "Слушаю... Текст появится по мере распознавания.";
+            AIStatusText.Text = "Запускаю потоковую диктовку";
 
-            // Используем тот же VAD и тот же захват цельной фразы,
-            // что и в непрерывном голосовом диалоге.
-            string recognizedText =
-                await _voiceInputService.ListenForUtteranceAsync(token);
+            await _voiceInputService.StartRecordingAsync();
 
-            token.ThrowIfCancellationRequested();
-
-            totalTimer.Stop();
-
-            if (!string.IsNullOrWhiteSpace(recognizedText))
-            {
-                MessageInput.Text = recognizedText;
-                MessageInput.CaretIndex = MessageInput.Text.Length;
-                ActivityText.Text = "Голосовой ввод завершён";
-                AIStatusText.Text =
-                    $"Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F1} с";
-            }
-            else
-            {
-                ActivityText.Text = "Речь не распознана";
-                AIStatusText.Text =
-                    "Не удалось обнаружить речь. Попробуй говорить обычным голосом ближе к микрофону.";
-            }
-
-            AIStatusText.ToolTip =
-                $"WHISPER: {recognizedText}\n\n" +
-                $"Захват фразы с VAD: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
-                $"Распознавание Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с\n" +
-                $"Общее время: {totalTimer.Elapsed.TotalSeconds:F2} с\n\n" +
-                $"РАСПОЗНАННЫЙ ТЕКСТ: {recognizedText}";
-        }
-        catch (OperationCanceledException)
-        {
-            totalTimer.Stop();
-            ActivityText.Text = "Голосовой ввод остановлен";
-            AIStatusText.Text = "Запись отменена";
+            _isVoiceBusy = false;
+            ActivityText.Text = "Диктую... Говори обычным голосом.";
+            AIStatusText.Text = "Whisper обновляет текст по мере обработки фрагментов";
         }
         catch (Exception ex)
-        {
-            ActivityText.Text = "Ошибка голосового ввода";
-            AIStatusText.Text = "Ошибка микрофона";
-
-            RayDialog.Error(
-                this,
-                "R.A.Y. - Голосовая система",
-                "Не удалось выполнить голосовой ввод.\n\n" + ex.Message);
-        }
-        finally
         {
             _isRecording = false;
             _isVoiceBusy = false;
 
-            _ordinaryMicCts?.Dispose();
-            _ordinaryMicCts = null;
-
-            MicButton.IsEnabled =
-                !_isGenerating &&
-                !_isInitializing &&
-                !_isVoiceSessionActive;
+            AudioLevelBar.Value = 0;
+            AudioLevelBar.Visibility = Visibility.Collapsed;
 
             MicButton.Style =
                 (Style)FindResource("InputIconButtonInactive");
-            MicButton.ToolTip = "Начать запись";
+            MicButton.ToolTip = "Начать диктовку";
 
-            MessageInput.Focus();
+            ActivityText.Text = "Ошибка голосового ввода";
+            AIStatusText.Text = "Не удалось запустить микрофон";
+
+            RayDialog.Error(
+                this,
+                "R.A.Y. - Голосовая система",
+                "Не удалось запустить диктовку.\n\n" + ex.Message);
         }
     }
 
