@@ -1,0 +1,806 @@
+﻿
+using NAudio.Wave;
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xaml;
+using Whisper.net;
+using Whisper.net.Ggml;
+using Whisper.net.LibraryLoader;
+using System.Diagnostics;
+
+namespace RAY.Services;
+
+public sealed class VoiceInputService : IDisposable
+{
+    private const float VadStartThreshold = 0.008f;
+    private const float VadContinueThreshold = 0.0045f;
+
+    private const int VadSilenceMilliseconds = 750;
+    private const int VadPreRollMilliseconds = 400;
+    private const int VadNoSpeechTimeoutSeconds = 15;
+    private const int VadMaxUtteranceSeconds = 30;
+    private const int SampleRate = 16000;
+    private const int BufferMilliseconds = 100;
+
+    // Пять секунд аудио на один запрос.
+    private const int ChunkSeconds = 5;
+
+    // Одна секунда перекрытия между фрагментами.
+    private const int OverlapSeconds = 1;
+
+    private const float MinimumAudioLevel = 0.006f;
+
+    private readonly ConcurrentQueue<float[]> _audioQueue = new();
+
+    private readonly string _modelRoot;
+    private readonly string _modelPath;
+
+    private WhisperFactory? _factory;
+    private WhisperProcessor? _processor;
+
+    private WaveIn? _waveIn;
+    private Task? _processingTask;
+
+    private TaskCompletionSource<bool>? _recordingStopped;
+
+    private volatile bool _isStopping;
+    private bool _disposed;
+
+    private string _committedText = "";
+    private Exception? _recordingError;
+
+    public event Action<string>? TextUpdated;
+    public event Action<string>? StatusChanged;
+
+    public bool IsRecording =>
+        _waveIn is not null && !_isStopping;
+
+    public VoiceInputService()
+    {
+        _modelRoot = @"C:\RAY\Models\Whisper\Small";
+
+        _modelPath = Path.Combine(
+            _modelRoot,
+            "ggml-small-multilingual.bin");
+    }
+    
+
+    public async Task StartRecordingAsync(
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_waveIn is not null)
+            throw new InvalidOperationException(
+                "Запись уже запущена.");
+
+        StatusChanged?.Invoke(
+            "Подготовка мультиязычной модели...");
+
+        await EnsureModelAsync(cancellationToken);
+
+        InitializeWhisper();
+
+        while (_audioQueue.TryDequeue(out _))
+        {
+        }
+
+        _committedText = "";
+        _recordingError = null;
+        _isStopping = false;
+
+        _recordingStopped = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var waveIn = new WaveIn
+        {
+            DeviceNumber = 0,
+            WaveFormat = new WaveFormat(SampleRate, 16, 1),
+            BufferMilliseconds = BufferMilliseconds,
+            NumberOfBuffers = 3
+        };
+
+        waveIn.DataAvailable += WaveIn_DataAvailable;
+        waveIn.RecordingStopped += WaveIn_RecordingStopped;
+
+        _waveIn = waveIn;
+
+        try
+        {
+            _processingTask = Task.Run(ProcessAudioLoopAsync);
+
+            waveIn.StartRecording();
+
+            StatusChanged?.Invoke(
+                "Слушаю... Определяю язык автоматически.");
+        }
+        catch
+        {
+            waveIn.DataAvailable -= WaveIn_DataAvailable;
+            waveIn.RecordingStopped -= WaveIn_RecordingStopped;
+
+            waveIn.Dispose();
+            _waveIn = null;
+
+            _isStopping = true;
+
+            throw;
+        }
+    }
+
+
+    private async Task EnsureModelAsync(
+        CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(_modelRoot);
+
+        if (File.Exists(_modelPath))
+            return;
+
+        StatusChanged?.Invoke(
+            "Скачиваю Whisper Small Multilingual...");
+
+        string temporaryPath = _modelPath + ".download";
+
+        try
+        {
+            using var modelStream =
+                await WhisperGgmlDownloader.Default
+                    .GetGgmlModelAsync(GgmlType.Small);
+
+            await using (var fileStream = new FileStream(
+                temporaryPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                81920,
+                useAsync: true))
+            {
+                await modelStream.CopyToAsync(
+                    fileStream,
+                    cancellationToken);
+
+                await fileStream.FlushAsync(cancellationToken);
+            }
+
+            File.Move(
+                temporaryPath,
+                _modelPath,
+                overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+                File.Delete(temporaryPath);
+        }
+    }
+
+
+
+
+    private void InitializeWhisper()
+    {
+        if (_processor is not null)
+            return;
+
+        StatusChanged?.Invoke(
+            "Загружаю Whisper Small в память...");
+
+        try
+        {
+            _factory = WhisperFactory.FromPath(_modelPath);
+
+            string runtime =
+                RuntimeOptions.LoadedLibrary?.ToString() ?? "Не определён";
+
+            StatusChanged?.Invoke(
+                $"Whisper Runtime: {runtime}");
+
+            const string initialPrompt =
+            "Русская разговорная речь с частыми английскими словами " +
+            "и переключением между русским и английским языками. " +
+            "Распознавай оба языка одновременно. " +
+            "Не переводи английские слова на русский. " +
+            "Сохраняй оригинальное написание английских слов, " +
+            "названий программ, команд и технологий. " +
+            "Правильно распознавай компьютерную терминологию. " +
+            "Возможные названия: R.A.Y., Windows 11, Steam, Discord, " +
+            "Visual Studio, Visual Studio Code, Chrome, Edge, " +
+            "PowerShell, Task Manager, File Explorer, NVIDIA, " +
+            "LM Studio, Whisper, ComfyUI, CUDA, GitHub, Git, " +
+            "OpenAI, Qwen, ChatGPT, Xbox, Microsoft.";
+
+            _processor = _factory.CreateBuilder()
+                .WithLanguage("auto")
+                .WithPrompt(initialPrompt)
+                .Build();
+
+            StatusChanged?.Invoke(
+                "Whisper Small Multilingual успешно загружена.");
+        }
+        catch
+        {
+            _processor?.Dispose();
+            _factory?.Dispose();
+
+            _processor = null;
+            _factory = null;
+
+            throw;
+        }
+    }
+
+
+
+    private void WaveIn_DataAvailable(
+        object? sender,
+        WaveInEventArgs e)
+    {
+        if (e.BytesRecorded <= 0 || _isStopping)
+            return;
+
+        int sampleCount = e.BytesRecorded / 2;
+
+        var samples = new float[sampleCount];
+
+        for (int i = 0; i < sampleCount; i++)
+        {
+            short sample = BitConverter.ToInt16(
+                e.Buffer,
+                i * 2);
+
+            samples[i] = sample / 32768f;
+        }
+
+        _audioQueue.Enqueue(samples);
+    }
+
+    private void WaveIn_RecordingStopped(
+        object? sender,
+        StoppedEventArgs e)
+    {
+        if (e.Exception is not null)
+            _recordingError = e.Exception;
+
+        _recordingStopped?.TrySetResult(true);
+    }
+
+    private async Task ProcessAudioLoopAsync()
+    {
+        var audioBuffer = new System.Collections.Generic.List<float>();
+
+        int chunkSamples = SampleRate * ChunkSeconds;
+        int overlapSamples = SampleRate * OverlapSeconds;
+
+        while (true)
+        {
+            while (_audioQueue.TryDequeue(out float[]? samples))
+            {
+                audioBuffer.AddRange(samples);
+            }
+
+            if (audioBuffer.Count >= chunkSamples)
+            {
+                float[] chunk = audioBuffer
+                    .Take(chunkSamples)
+                    .ToArray();
+
+                int removeCount = chunkSamples - overlapSamples;
+
+                audioBuffer.RemoveRange(0, removeCount);
+
+                await ProcessChunkAsync(chunk);
+
+                continue;
+            }
+
+            if (_isStopping && _audioQueue.IsEmpty)
+            {
+                if (audioBuffer.Count > SampleRate / 2)
+                {
+                    await ProcessChunkAsync(
+                        audioBuffer.ToArray());
+                }
+
+                break;
+            }
+
+            await Task.Delay(20);
+        }
+    }
+
+    private async Task ProcessChunkAsync(float[] samples)
+    {
+        if (_processor is null || samples.Length == 0)
+            return;
+
+        float sum = 0;
+
+        foreach (float sample in samples)
+            sum += sample * sample;
+
+        float rms = MathF.Sqrt(sum / samples.Length);
+
+        // Не отправляем в Whisper полную тишину.
+        if (rms < MinimumAudioLevel)
+            return;
+
+        StatusChanged?.Invoke(
+            "Распознаю речь...");
+
+        using var wavStream = CreateWavStream(samples);
+
+        var textBuilder = new StringBuilder();
+
+        await foreach (var result in _processor.ProcessAsync(wavStream))
+        {
+            string text = result.Text.Trim();
+
+            if (string.IsNullOrWhiteSpace(text))
+                continue;
+
+            if (textBuilder.Length > 0)
+                textBuilder.Append(' ');
+
+            textBuilder.Append(text);
+        }
+
+        string recognizedText = textBuilder.ToString().Trim();
+
+        if (string.IsNullOrWhiteSpace(recognizedText))
+            return;
+
+        _committedText = MergeText(
+            _committedText,
+            recognizedText);
+
+        TextUpdated?.Invoke(_committedText);
+
+        StatusChanged?.Invoke(
+            "Слушаю... Определяю язык автоматически.");
+    }
+
+    private static MemoryStream CreateWavStream(float[] samples)
+    {
+        var stream = new MemoryStream();
+
+        using (var writer = new BinaryWriter(
+            stream,
+            Encoding.ASCII,
+            leaveOpen: true))
+        {
+            int dataSize = samples.Length * 2;
+
+            writer.Write(Encoding.ASCII.GetBytes("RIFF"));
+            writer.Write(36 + dataSize);
+            writer.Write(Encoding.ASCII.GetBytes("WAVE"));
+
+            writer.Write(Encoding.ASCII.GetBytes("fmt "));
+            writer.Write(16);
+            writer.Write((short)1);
+            writer.Write((short)1);
+            writer.Write(SampleRate);
+            writer.Write(SampleRate * 2);
+            writer.Write((short)2);
+            writer.Write((short)16);
+
+            writer.Write(Encoding.ASCII.GetBytes("data"));
+            writer.Write(dataSize);
+
+            foreach (float sample in samples)
+            {
+                float clamped = Math.Clamp(sample, -1f, 1f);
+
+                short pcm = (short)(
+                    clamped * (clamped < 0 ? 32768f : 32767f));
+
+                writer.Write(pcm);
+            }
+        }
+
+        stream.Position = 0;
+
+        return stream;
+    }
+
+    private static string MergeText(
+        string existing,
+        string incoming)
+    {
+        if (string.IsNullOrWhiteSpace(existing))
+            return incoming.Trim();
+
+        if (string.IsNullOrWhiteSpace(incoming))
+            return existing.Trim();
+
+        string[] oldWords = existing.Split(
+            ' ',
+            StringSplitOptions.RemoveEmptyEntries);
+
+        string[] newWords = incoming.Split(
+            ' ',
+            StringSplitOptions.RemoveEmptyEntries);
+
+        int maxOverlap = Math.Min(
+            Math.Min(oldWords.Length, newWords.Length),
+            12);
+
+        int overlap = 0;
+
+        for (int count = maxOverlap; count > 0; count--)
+        {
+            bool matches = true;
+
+            for (int i = 0; i < count; i++)
+            {
+                string oldWord = NormalizeWord(
+                    oldWords[oldWords.Length - count + i]);
+
+                string newWord = NormalizeWord(
+                    newWords[i]);
+
+                if (!string.Equals(
+                    oldWord,
+                    newWord,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    matches = false;
+                    break;
+                }
+            }
+
+            if (matches)
+            {
+                overlap = count;
+                break;
+            }
+        }
+
+        string addition = string.Join(
+            " ",
+            newWords.Skip(overlap));
+
+        if (string.IsNullOrWhiteSpace(addition))
+            return existing.Trim();
+
+        return existing.Trim() + " " + addition;
+    }
+
+    private static string NormalizeWord(string word)
+    {
+        return word.Trim(
+            ' ', '.', ',', '!', '?', ':', ';',
+            '"', '\'', '(', ')', '[', ']');
+    }
+    public async Task<string> ListenForUtteranceAsync(
+    CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_waveIn is not null)
+            throw new InvalidOperationException("Устройство записи уже используется.");
+
+        await EnsureModelAsync(cancellationToken);
+        InitializeWhisper();
+
+        var capturedAudio = new System.Collections.Generic.List<float>();
+        var preRoll = new ConcurrentQueue<float[]>();
+
+        int preRollSampleCount = 0;
+        int silenceSampleCount = 0;
+
+        bool speechStarted = false;
+
+        Exception? recordingError = null;
+
+        object audioLock = new();
+
+        var speechStartedSignal = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var utteranceFinished = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var recordingStopped = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var waveIn = new WaveIn
+        {
+            DeviceNumber = 0,
+            WaveFormat = new WaveFormat(SampleRate, 16, 1),
+            BufferMilliseconds = BufferMilliseconds,
+            NumberOfBuffers = 3
+        };
+
+        int preRollLimit = SampleRate * VadPreRollMilliseconds / 1000;
+        int silenceLimit = SampleRate * VadSilenceMilliseconds / 1000;
+        int maxUtteranceSamples = SampleRate * VadMaxUtteranceSeconds;
+
+        waveIn.DataAvailable += (_, e) =>
+        {
+            if (e.BytesRecorded <= 0)
+                return;
+
+            int count = e.BytesRecorded / 2;
+            var frame = new float[count];
+
+            float sum = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                short sample = BitConverter.ToInt16(e.Buffer, i * 2);
+                frame[i] = sample / 32768f;
+                sum += frame[i] * frame[i];
+            }
+
+            float rms = MathF.Sqrt(sum / count);
+
+            lock (audioLock)
+            {
+                if (!speechStarted)
+                {
+                    preRoll.Enqueue(frame);
+                    preRollSampleCount += frame.Length;
+
+                    while (preRollSampleCount > preRollLimit &&
+                           preRoll.TryDequeue(out var oldFrame))
+                    {
+                        preRollSampleCount -= oldFrame.Length;
+                    }
+
+                    if (rms >= VadStartThreshold)
+                    {
+                        speechStarted = true;
+
+                        while (preRoll.TryDequeue(out var bufferedFrame))
+                            capturedAudio.AddRange(bufferedFrame);
+
+                        preRollSampleCount = 0;
+                        silenceSampleCount = 0;
+
+                        speechStartedSignal.TrySetResult(true);
+                    }
+                }
+                else
+                {
+                    capturedAudio.AddRange(frame);
+
+                    if (rms >= VadContinueThreshold)
+                    {
+                        silenceSampleCount = 0;
+                    }
+                    else
+                    {
+                        silenceSampleCount += frame.Length;
+                    }
+
+                    if (silenceSampleCount >= silenceLimit ||
+                        capturedAudio.Count >= maxUtteranceSamples)
+                    {
+                        utteranceFinished.TrySetResult(true);
+                    }
+                }
+            }
+        };
+
+        waveIn.RecordingStopped += (_, e) =>
+        {
+            recordingError = e.Exception;
+            recordingStopped.TrySetResult(true);
+        };
+
+        _waveIn = waveIn;
+        _isStopping = false;
+
+        try
+        {
+            StatusChanged?.Invoke("Голосовой режим: слушаю...");
+
+            waveIn.StartRecording();
+
+            Task noSpeechTimeout = Task.Delay(
+                TimeSpan.FromSeconds(VadNoSpeechTimeoutSeconds),
+                cancellationToken);
+
+            Task firstResult = await Task.WhenAny(
+                speechStartedSignal.Task,
+                noSpeechTimeout);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (firstResult == noSpeechTimeout)
+            {
+                StatusChanged?.Invoke("Речь не обнаружена. Продолжаю слушать.");
+                return "";
+            }
+
+            StatusChanged?.Invoke("Распознал начало речи. Слушаю фразу...");
+
+            Task maxWait = Task.Delay(
+                TimeSpan.FromSeconds(VadMaxUtteranceSeconds + 2),
+                cancellationToken);
+
+            await Task.WhenAny(
+                utteranceFinished.Task,
+                maxWait);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            waveIn.StopRecording();
+
+            await recordingStopped.Task.WaitAsync(
+                TimeSpan.FromSeconds(5),
+                cancellationToken);
+
+            if (recordingError is not null)
+            {
+                throw new InvalidOperationException(
+                    "Ошибка записи аудио.",
+                    recordingError);
+            }
+
+            float[] audio;
+
+            lock (audioLock)
+            {
+                audio = capturedAudio.ToArray();
+            }
+
+            if (audio.Length < SampleRate / 3)
+                return "";
+
+            StatusChanged?.Invoke("Распознаю фразу через Whisper...");
+
+            using var wavStream = CreateWavStream(audio);
+
+            var textBuilder = new StringBuilder();
+
+            await foreach (var result in _processor!.ProcessAsync(wavStream))
+            {
+                string text = result.Text.Trim();
+
+                if (string.IsNullOrWhiteSpace(text))
+                    continue;
+
+                if (textBuilder.Length > 0)
+                    textBuilder.Append(' ');
+
+                textBuilder.Append(text);
+            }
+
+            string recognized = textBuilder.ToString().Trim();
+
+            TextUpdated?.Invoke(recognized);
+
+            StatusChanged?.Invoke("Фраза распознана.");
+
+            return recognized;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        finally
+        {
+            _isStopping = true;
+
+            try
+            {
+                waveIn.StopRecording();
+            }
+            catch
+            {
+                // Запись уже могла завершиться.
+            }
+
+            try
+            {
+                await recordingStopped.Task.WaitAsync(
+                    TimeSpan.FromSeconds(5));
+            }
+            catch
+            {
+                // Не блокируем завершение голосового режима.
+            }
+
+            waveIn.Dispose();
+
+            if (ReferenceEquals(_waveIn, waveIn))
+                _waveIn = null;
+
+            StatusChanged?.Invoke("Ожидаю следующую фразу...");
+        }
+    }
+    public async Task<string> StopRecordingAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var waveIn = _waveIn;
+
+        if (waveIn is null || _recordingStopped is null)
+        {
+            throw new InvalidOperationException(
+                "Запись не запущена.");
+        }
+
+        StatusChanged?.Invoke(
+            "Завершаю распознавание...");
+
+        waveIn.StopRecording();
+
+        await _recordingStopped.Task.WaitAsync(
+            cancellationToken);
+
+        _isStopping = true;
+
+        if (_recordingError is not null)
+        {
+            throw new InvalidOperationException(
+                "Ошибка записи аудио.",
+                _recordingError);
+        }
+
+        if (_processingTask is not null)
+        {
+            await _processingTask.WaitAsync(
+                cancellationToken);
+        }
+
+        string result = _committedText.Trim();
+
+        waveIn.DataAvailable -= WaveIn_DataAvailable;
+        waveIn.RecordingStopped -= WaveIn_RecordingStopped;
+
+        waveIn.Dispose();
+
+        _waveIn = null;
+        _recordingStopped = null;
+        _processingTask = null;
+
+        StatusChanged?.Invoke(
+            "Распознавание завершено.");
+
+        return result;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+
+        try
+        {
+            if (_waveIn is not null)
+            {
+                _waveIn.StopRecording();
+
+                _recordingStopped?.Task.Wait(
+                    TimeSpan.FromSeconds(5));
+
+                _isStopping = true;
+
+                _processingTask?.Wait(
+                    TimeSpan.FromSeconds(30));
+            }
+        }
+        catch
+        {
+            // Приложение закрывается.
+        }
+
+        _waveIn?.Dispose();
+        _waveIn = null;
+
+        _processor?.Dispose();
+        _factory?.Dispose();
+
+        _processor = null;
+        _factory = null;
+    }
+}

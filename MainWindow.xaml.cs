@@ -1,0 +1,2114 @@
+﻿
+using RAY.Models;
+using RAY.Services;
+using System;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Diagnostics;
+
+namespace RAY;
+
+public partial class MainWindow : Window
+{
+    private bool _isChatGenerating;
+    private bool _isFindingUIElements;
+    private bool _isInitializing;
+    private bool _isGenerating;
+    private bool _isRefreshingHistory;
+
+    private string _selectedModel = "qwen3.5-9b";
+
+    private readonly UIAutomationService _uiAutomationService;
+    private readonly UIElementFinderService _uiElementFinderService;
+    private readonly UIActionService _uiActionService;
+    private readonly UICommandRouter _uiCommandRouter;
+
+    private readonly MouseControlService _mouseControlService;
+    private readonly KeyboardControlService _keyboardControlService;
+
+    private readonly AIClient _aiClient;
+    private readonly ModelManager _modelManager;
+    private readonly ScreenCaptureService _screenCaptureService;
+    private readonly WindowDetectionService _windowDetectionService;
+    private readonly ScreenOcrService _screenOcrService;
+    private readonly ChatService _chatService;
+    private readonly TranscriptCorrectionService _transcriptCorrectionService;
+    private readonly CommandRouter _commandRouter;
+    private readonly WindowsControlService _windowsControlService;
+    private readonly ActionPermissionService _actionPermissionService;
+
+    private readonly VoiceInputService _voiceInputService;
+    private readonly TextToSpeechService _textToSpeechService;
+
+    private CancellationTokenSource? _generationCts;
+    private CancellationTokenSource? _voiceSessionCts;
+
+    private bool _isRecording;
+    private bool _isVoiceBusy;
+    private bool _isVoiceSessionActive;
+
+    // ---------------------------------------------------------
+    // КОНСТРУКТОР
+    // ---------------------------------------------------------
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        _uiAutomationService = new UIAutomationService();
+
+        _uiElementFinderService =
+            new UIElementFinderService(_uiAutomationService);
+
+        _mouseControlService = new MouseControlService();
+        _keyboardControlService = new KeyboardControlService();
+
+        _uiActionService = new UIActionService(
+            _mouseControlService,
+            _keyboardControlService);
+
+        _uiCommandRouter = new UICommandRouter();
+
+        _screenOcrService = new ScreenOcrService();
+
+        _aiClient = new AIClient();
+        _modelManager = new ModelManager(_aiClient);
+
+        _screenCaptureService = new ScreenCaptureService();
+        _windowDetectionService = new WindowDetectionService();
+
+        _transcriptCorrectionService =
+            new TranscriptCorrectionService(_aiClient);
+
+        _commandRouter = new CommandRouter();
+        _windowsControlService = new WindowsControlService();
+        _actionPermissionService = new ActionPermissionService();
+
+        var store = new LocalDataStore();
+
+        _chatService = new ChatService(_aiClient, store);
+
+        _voiceInputService = new VoiceInputService();
+        _textToSpeechService = new TextToSpeechService();
+
+        _voiceInputService.TextUpdated += text =>
+        {
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (_isRecording)
+                {
+                    MessageInput.Text = text;
+                    MessageInput.CaretIndex = MessageInput.Text.Length;
+                }
+            });
+        };
+
+        _voiceInputService.StatusChanged += status =>
+        {
+            Dispatcher.InvokeAsync(() =>
+            {
+                ActivityText.Text = status;
+                AIStatusText.Text = status;
+            });
+        };
+
+        MessageInput.Focus();
+    }
+
+    // ---------------------------------------------------------
+    // ПОДТВЕРЖДЕНИЯ КОМАНД WINDOWS
+    // ---------------------------------------------------------
+
+    private static string GetCommandConfirmationMessage(RayCommand command)
+    {
+        return command.Type switch
+        {
+            RayCommandType.CloseWindow =>
+                $"R.A.Y. собирается закрыть окно:\n\n" +
+                $"{command.Target}\n\n" +
+                "Приложение может показать собственный запрос на сохранение данных.",
+
+            RayCommandType.ExitApplication =>
+                $"R.A.Y. собирается завершить приложение:\n\n" +
+                $"{command.Target}\n\n" +
+                "Если обычное закрытие не сработает, приложение может быть " +
+                "принудительно завершено. Несохранённые данные могут быть потеряны.",
+
+            _ =>
+                $"R.A.Y. собирается выполнить действие:\n\n" +
+                $"{command.Type}: {command.Target}\n\n" +
+                "Разрешить выполнение?"
+        };
+    }
+
+    private static string GetCommandConfirmationButton(RayCommand command)
+    {
+        return command.Type switch
+        {
+            RayCommandType.CloseWindow => "Закрыть",
+            RayCommandType.ExitApplication => "Завершить",
+            _ => "Выполнить"
+        };
+    }
+
+    // ---------------------------------------------------------
+    // ПОДТВЕРЖДЕНИЕ ОПАСНЫХ UI-ДЕЙСТВИЙ
+    // ---------------------------------------------------------
+
+    private static bool RequiresUIConfirmation(
+        UIActionCommand command,
+        UIElementSearchResult target)
+    {
+        string text =
+            $"{command.Target} {target.Element.Name}".ToLowerInvariant();
+
+        string[] dangerousTerms =
+        {
+            "удалить",
+            "удаление",
+            "delete",
+            "remove",
+            "очистить",
+            "clear",
+            "форматировать",
+            "format",
+            "купить",
+            "buy",
+            "purchase",
+            "оплатить",
+            "pay",
+            "платёж",
+            "payment",
+            "отправить",
+            "send",
+            "submit",
+            "подтвердить",
+            "confirm",
+            "выйти",
+            "exit",
+            "закрыть",
+            "close",
+            "установить",
+            "install",
+            "сбросить",
+            "reset"
+        };
+
+        return dangerousTerms.Any(text.Contains);
+    }
+
+    // ---------------------------------------------------------
+    // ОБРАБОТКА UI-КОМАНД
+    // ---------------------------------------------------------
+
+    private async Task ExecuteUICommandAsync(
+        string userMessage,
+        UIActionCommand command,
+        bool speakResponse = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (_isGenerating || _isFindingUIElements)
+            return;
+
+        _isGenerating = true;
+        _isFindingUIElements = true;
+
+        MessageInput.IsEnabled = false;
+        SendButton.IsEnabled = false;
+        MicButton.IsEnabled = false;
+        FindUIElementButton.IsEnabled = false;
+
+        AddMessage("ВЫ", userMessage, true);
+        MessageInput.Clear();
+
+        ActivityText.Text = "Анализирую интерфейс...";
+        AIStatusText.Text = "R.A.Y. UI Control";
+
+        var responseMessage = AddMessage(
+            "R.A.Y.",
+            "Ищу нужный элемент интерфейса...",
+            false);
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var results = await Task.Run(
+                () => _uiElementFinderService.FindElements(
+                    command.Target,
+                    20),
+                cancellationToken);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (results == null || results.Count == 0)
+            {
+                responseMessage.Text =
+                    "Не удалось найти подходящий элемент интерфейса.\n\n" +
+                    "Проверь, что нужное приложение открыто и элемент виден.";
+
+                ActivityText.Text = "Элемент не найден";
+                AIStatusText.Text = "Поиск завершён";
+            }
+            else
+            {
+                // Проверяем неоднозначные результаты.
+                if (results.Count > 1)
+                {
+                    double firstScore = results[0].Score;
+                    double secondScore = results[1].Score;
+
+                    bool ambiguous =
+                        Math.Abs(firstScore - secondScore) < 8;
+
+                    if (ambiguous)
+                    {
+                        responseMessage.Text =
+                            "Найдено несколько одинаково подходящих элементов.\n\n" +
+                            "Я не буду выбирать случайный элемент.\n\n" +
+                            _uiElementFinderService.FormatResults(
+                                command.Target,
+                                results.Take(10).ToList());
+
+                        ActivityText.Text = "Нужно уточнение";
+                        AIStatusText.Text = "Несколько совпадений";
+
+                        return;
+                    }
+                }
+
+                UIElementSearchResult target = results[0];
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                string actionResult;
+
+                switch (command.Type)
+                {
+                    case UIActionType.Find:
+                    case UIActionType.Hover:
+
+                        ActivityText.Text = "Навожу курсор...";
+                        AIStatusText.Text = "R.A.Y. Mouse Control";
+
+                        actionResult = await _uiActionService.HoverAsync(
+                            target,
+                            cancellationToken);
+
+                        break;
+
+                    case UIActionType.Click:
+
+                        if (RequiresUIConfirmation(command, target))
+                        {
+                            bool confirmed = RayDialog.Confirm(
+                                this,
+                                "Подтверждение нажатия",
+                                "R.A.Y. собирается нажать потенциально опасный элемент:\n\n" +
+                                $"{target.Element.Name}\n\n" +
+                                $"Приложение: {target.WindowTitle}\n\n" +
+                                "Продолжить?",
+                                "Нажать",
+                                "Отмена");
+
+                            if (!confirmed)
+                            {
+                                actionResult =
+                                    "Нажатие отменено пользователем.";
+
+                                break;
+                            }
+                        }
+
+                        ActivityText.Text = "Нажимаю на элемент...";
+                        AIStatusText.Text = "R.A.Y. UI Control";
+
+                        actionResult = await _uiActionService.ClickAsync(
+                            target,
+                            cancellationToken);
+
+                        break;
+
+                    case UIActionType.Toggle:
+
+                        if (RequiresUIConfirmation(command, target))
+                        {
+                            bool confirmed = RayDialog.Confirm(
+                                this,
+                                "Подтверждение переключения",
+                                "R.A.Y. собирается изменить состояние элемента:\n\n" +
+                                $"{target.Element.Name}\n\n" +
+                                $"Приложение: {target.WindowTitle}\n\n" +
+                                "Продолжить?",
+                                "Переключить",
+                                "Отмена");
+
+                            if (!confirmed)
+                            {
+                                actionResult =
+                                    "Переключение отменено пользователем.";
+
+                                break;
+                            }
+                        }
+
+                        ActivityText.Text = "Переключаю элемент...";
+                        AIStatusText.Text = "R.A.Y. UI Control";
+
+                        actionResult = await _uiActionService.ToggleAsync(
+                            target,
+                            cancellationToken);
+
+                        break;
+
+                    default:
+
+                        actionResult = "Неизвестный тип UI-команды.";
+
+                        break;
+                }
+
+                responseMessage.Text =
+                    $"Элемент: {target.Element.Name}\n" +
+                    $"Приложение: {target.WindowTitle}\n" +
+                    $"PID: {target.ProcessId}\n\n" +
+                    actionResult;
+
+                if (IsCommandFailure(actionResult))
+                {
+                    ActivityText.Text = "Действие не выполнено";
+                    AIStatusText.Text = "Ошибка UI Control";
+                }
+                else
+                {
+                    ActivityText.Text = "UI-команда обработана";
+                    AIStatusText.Text = "R.A.Y. готов";
+                }
+            }
+
+            await _chatService.AddLocalExchangeAsync(
+                userMessage,
+                responseMessage.Text);
+
+            RefreshHistoryList();
+
+            if (speakResponse)
+            {
+                await SpeakResponseSafelyAsync(
+                    responseMessage.Text,
+                    cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            responseMessage.Text = "Выполнение UI-команды отменено.";
+
+            ActivityText.Text = "Операция отменена";
+            AIStatusText.Text = "Остановлено";
+
+            await _chatService.AddLocalExchangeAsync(
+                userMessage,
+                responseMessage.Text);
+
+            RefreshHistoryList();
+        }
+        catch (Exception ex)
+        {
+            responseMessage.Text =
+                "Не удалось выполнить UI-команду.\n\n" +
+                ex.Message;
+
+            ActivityText.Text = "Ошибка UI Control";
+            AIStatusText.Text = ex.Message;
+
+            await _chatService.AddLocalExchangeAsync(
+                userMessage,
+                responseMessage.Text);
+
+            RefreshHistoryList();
+
+            if (speakResponse)
+            {
+                await SpeakResponseSafelyAsync(
+                    responseMessage.Text);
+            }
+        }
+        finally
+        {
+            _isGenerating = false;
+            _isFindingUIElements = false;
+
+            MessageInput.IsEnabled = !_isVoiceSessionActive;
+            SendButton.IsEnabled = !_isVoiceSessionActive;
+
+            MicButton.IsEnabled =
+                !_isInitializing && !_isVoiceSessionActive;
+
+            FindUIElementButton.IsEnabled = true;
+            VoiceChatButton.IsEnabled = true;
+
+            ChatScrollViewer.ScrollToEnd();
+            MessageInput.Focus();
+        }
+    }
+
+    // ---------------------------------------------------------
+    // ПОИСК UI-ЭЛЕМЕНТОВ ЧЕРЕЗ КНОПКУ
+    // ---------------------------------------------------------
+
+    private async void FindUIElementButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (_isFindingUIElements || _isGenerating || _isInitializing)
+            return;
+
+        string query = MessageInput.Text.Trim();
+
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            AddMessage(
+                "R.A.Y.",
+                "Сначала укажи, какой элемент нужно найти.",
+                false);
+
+            return;
+        }
+
+        _isFindingUIElements = true;
+        FindUIElementButton.IsEnabled = false;
+
+        ActivityText.Text = "Сканирую интерфейс Windows...";
+        AIStatusText.Text = "Поиск UI-элементов";
+
+        var progressMessage = AddMessage(
+            "R.A.Y.",
+            "Изучаю открытые окна и ищу подходящие элементы интерфейса...",
+            false);
+
+        try
+        {
+            var results = await Task.Run(
+                () => _uiElementFinderService.FindElements(query, 20));
+
+            string output = await Task.Run(
+                () => _uiElementFinderService.FormatResults(
+                    query,
+                    results));
+
+            progressMessage.Text = output;
+
+            ActivityText.Text = "Поиск завершён";
+            AIStatusText.Text = "Готов к работе";
+        }
+        catch (Exception ex)
+        {
+            progressMessage.Text =
+                "Не удалось выполнить поиск элементов интерфейса.\n\n" +
+                ex.Message;
+
+            ActivityText.Text = "Ошибка поиска";
+            AIStatusText.Text = "Ошибка";
+        }
+        finally
+        {
+            _isFindingUIElements = false;
+            FindUIElementButton.IsEnabled = true;
+        }
+
+        ChatScrollViewer.ScrollToEnd();
+    }
+
+    // ---------------------------------------------------------
+    // УПРАВЛЕНИЕ ОКНАМИ R.A.Y.
+    // ---------------------------------------------------------
+
+    private void MinimizeWindow_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
+    private void MaximizeWindow_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+    }
+
+    private void CloseWindow_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        Close();
+    }
+
+    // ---------------------------------------------------------
+    // ПРОВЕРКА РЕЗУЛЬТАТОВ КОМАНД
+    // ---------------------------------------------------------
+
+    private static bool IsCommandFailure(string result)
+    {
+        if (string.IsNullOrWhiteSpace(result))
+            return true;
+
+        string text = result.ToLowerInvariant();
+
+        string[] failureMarkers =
+        {
+            "ошибка",
+            "не удалось",
+            "не получилось",
+            "не выполнено",
+            "не выполнена",
+            "запрещено",
+            "отменено",
+            "не найдено",
+            "не найден",
+            "не обнаружено",
+            "остаётся открытым",
+            "остается открытым",
+            "не закрылось",
+            "не закрыто",
+            "не отвечает"
+        };
+
+        return failureMarkers.Any(marker => text.Contains(marker));
+    }
+
+    // ---------------------------------------------------------
+    // UI AUTOMATION: АНАЛИЗ ОКОН
+    // ---------------------------------------------------------
+
+    private async Task TestUIAutomationAsync()
+    {
+        try
+        {
+            ActivityText.Text = "Сканирую интерфейс Windows...";
+            AIStatusText.Text = "R.A.Y. UI Automation";
+
+            var windows = await Task.Run(
+                () => _uiAutomationService.GetOpenWindows());
+
+            var monitors = _screenCaptureService.GetMonitors()
+                .OrderBy(m => m.X)
+                .ToList();
+
+            var result = new StringBuilder();
+
+            result.AppendLine("АНАЛИЗ UI AUTOMATION");
+            result.AppendLine();
+
+            foreach (var monitor in monitors)
+            {
+                int monitorIndex = monitors.IndexOf(monitor);
+
+                string monitorName = monitors.Count == 1
+                    ? "Основной монитор"
+                    : monitorIndex == 0
+                        ? "Левый монитор"
+                        : monitorIndex == monitors.Count - 1
+                            ? "Правый монитор"
+                            : $"Монитор {monitorIndex + 1}";
+
+                result.AppendLine($"===== {monitorName} =====");
+
+                var monitorWindows = windows.Where(window =>
+                    window.X < monitor.X + monitor.Width &&
+                    window.X + window.Width > monitor.X &&
+                    window.Y < monitor.Y + monitor.Height &&
+                    window.Y + window.Height > monitor.Y);
+
+                foreach (var window in monitorWindows)
+                {
+                    result.AppendLine();
+                    result.AppendLine($"ОКНО: {window.Title}");
+                    result.AppendLine($"PID: {window.ProcessId}");
+
+                    foreach (var element in window.Elements)
+                    {
+                        if (element.IsOffscreen)
+                            continue;
+
+                        result.AppendLine(
+                            $"[{element.ControlType}] {element.Name} | " +
+                            $"X={element.X:F0}, Y={element.Y:F0} | " +
+                            $"Размер={element.Width:F0}x{element.Height:F0} | " +
+                            $"Invoke={element.SupportsInvoke} | " +
+                            $"Value={element.SupportsValue} | " +
+                            $"Toggle={element.SupportsToggle}");
+                    }
+                }
+
+                result.AppendLine();
+            }
+
+            AddMessage(
+                "R.A.Y. UI AUTOMATION",
+                result.ToString(),
+                false);
+
+            ActivityText.Text = "Сканирование интерфейса завершено";
+            AIStatusText.Text = "UI Automation готов";
+        }
+        catch (Exception ex)
+        {
+            ActivityText.Text = "Ошибка UI Automation";
+            AIStatusText.Text = ex.Message;
+
+            RayDialog.Error(
+                this,
+                "UI Automation",
+                ex.Message);
+        }
+    }
+
+    private async void TestUIAutomationButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        await TestUIAutomationAsync();
+    }
+
+    // ---------------------------------------------------------
+    // ГОЛОСОВОЙ СИНТЕЗ
+    // ---------------------------------------------------------
+
+    private async Task SpeakResponseSafelyAsync(
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        try
+        {
+            string speechText = PrepareTextForSpeech(text);
+
+            if (string.IsNullOrWhiteSpace(speechText))
+                return;
+
+            ActivityText.Text = "R.A.Y. говорит...";
+            AIStatusText.Text = "Голосовой синтез Piper";
+
+            await _textToSpeechService.SpeakAsync(
+                speechText,
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Речь была остановлена пользователем.
+        }
+        catch (Exception ex)
+        {
+            ActivityText.Text = "Голосовой синтез недоступен";
+            AIStatusText.Text = ex.Message;
+        }
+    }
+
+    // ---------------------------------------------------------
+    // ЗРЕНИЕ: АНАЛИЗ МОНИТОРОВ
+    // ---------------------------------------------------------
+
+    private async void CaptureScreenButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (_isGenerating ||
+            _isInitializing ||
+            _isVoiceBusy ||
+            _isRecording ||
+            _isVoiceSessionActive)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_selectedModel))
+        {
+            RayDialog.Warning(
+                this,
+                "R.A.Y. Vision",
+                "Сначала выбери языковую модель.");
+
+            return;
+        }
+
+        _isGenerating = true;
+
+        _generationCts = new CancellationTokenSource();
+        CancellationToken token = _generationCts.Token;
+
+        CaptureScreenButton.IsEnabled = false;
+        MessageInput.IsEnabled = false;
+        SendButton.IsEnabled = false;
+        MicButton.IsEnabled = false;
+        VoiceChatButton.IsEnabled = false;
+
+        ActivityText.Text = "Подготавливаю мониторы...";
+        AIStatusText.Text = "R.A.Y. Vision";
+
+        try
+        {
+            var monitors = await Task.Run(
+                () => _screenCaptureService.GetMonitors(),
+                token);
+
+            if (monitors == null || monitors.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "Не удалось обнаружить мониторы.");
+            }
+
+            var orderedMonitors = monitors
+                .OrderBy(m => m.X)
+                .ToList();
+
+            ActivityText.Text = "Сканирую открытые окна...";
+            AIStatusText.Text = "R.A.Y. Window Detection";
+
+            string windowsDescription = await Task.Run(
+                () => _windowDetectionService.GetWindowsDescription(),
+                token);
+
+            var analysisResults = new StringBuilder();
+
+            AddMessage(
+                "ВЫ",
+                "Проанализируй каждый мой монитор.",
+                true);
+
+            var responseText = AddMessage(
+                "R.A.Y. VISION",
+                "Подготавливаю анализ мониторов...",
+                false);
+
+            for (int i = 0; i < orderedMonitors.Count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+
+                var monitor = orderedMonitors[i];
+
+                string monitorName = orderedMonitors.Count == 1
+                    ? "Основной монитор"
+                    : i == 0
+                        ? "Левый монитор"
+                        : i == orderedMonitors.Count - 1
+                            ? "Правый монитор"
+                            : $"Монитор {i + 1}";
+
+                string primaryInfo = monitor.IsPrimary
+                    ? "Этот монитор является основным."
+                    : "Этот монитор не является основным.";
+
+                ActivityText.Text =
+                    $"Захватываю изображение: {monitorName}...";
+
+                AIStatusText.Text =
+                    $"R.A.Y. Vision | {i + 1}/{orderedMonitors.Count}";
+
+                byte[] imageBytes = await Task.Run(
+                    () => _screenCaptureService.CaptureMonitorAsPng(
+                        monitor.Index),
+                    token);
+
+                ActivityText.Text =
+                    $"Распознаю текст: {monitorName}...";
+
+                OcrResult ocrResult =
+                    await _screenOcrService.RecognizeAsync(
+                        imageBytes,
+                        token);
+
+                string ocrDescription = string.Join(
+                    Environment.NewLine,
+                    ocrResult.Words
+                        .Take(120)
+                        .Select(word =>
+                            $"Текст: \"{word.Text}\" | " +
+                            $"X: {word.X}, Y: {word.Y} | " +
+                            $"Размер: {word.Width}x{word.Height} | " +
+                            $"Уверенность: {word.Confidence:P0}"));
+
+                string prompt =
+                    "Ты анализируешь ОДИН конкретный монитор компьютера. " +
+                    "Не описывай другие мониторы и не переноси на этот экран " +
+                    "содержимое окон, которых на изображении нет.\n\n" +
+
+                    $"РАСПОЛОЖЕНИЕ: {monitorName}.\n" +
+                    $"РАЗРЕШЕНИЕ: {monitor.Width}x{monitor.Height}.\n" +
+                    $"СТАТУС: {primaryInfo}\n\n" +
+
+                    "Проанализируй изображение:\n" +
+                    "1. Какие приложения и окна видны?\n" +
+                    "2. Что отображается в каждом окне?\n" +
+                    "3. Есть ли ошибки, предупреждения или диалоговые окна?\n" +
+                    "4. Какое окно выглядит активным?\n" +
+                    "5. Какие важные элементы интерфейса видны?\n\n" +
+
+                    "Дополнительная информация от Windows " +
+                    "(это список окон всего рабочего стола, " +
+                    "а не только текущего монитора):\n\n" +
+                    "РЕЗУЛЬТАТЫ OCR:\n" +
+                    "Ниже приведён текст, непосредственно распознанный " +
+                    "OCR-движком с этого монитора. " +
+                    "Координаты отсчитываются от левого верхнего угла " +
+                    "изображения текущего монитора.\n\n" +
+
+                    (ocrDescription.Length > 0
+                        ? ocrDescription
+                        : "Текст не обнаружен.") +
+
+                    "\n\n" +
+                    windowsDescription;
+
+                ActivityText.Text =
+                    $"Анализирую: {monitorName}...";
+
+                string monitorResponse =
+                    await _aiClient.AnalyzeImageAsync(
+                        _selectedModel,
+                        prompt,
+                        imageBytes,
+                        token);
+
+                analysisResults.AppendLine(
+                    $"===== {monitorName} =====");
+
+                analysisResults.AppendLine(
+                    $"OCR: обнаружено слов: {ocrResult.WordCount}");
+
+                analysisResults.AppendLine(
+                    $"Средняя уверенность OCR: {ocrResult.MeanConfidence:F1}%");
+
+                analysisResults.AppendLine("Распознанный текст:");
+
+                analysisResults.AppendLine(
+                    string.IsNullOrWhiteSpace(ocrResult.FullText)
+                        ? "Текст не обнаружен."
+                        : ocrResult.FullText);
+
+                analysisResults.AppendLine();
+                analysisResults.AppendLine("Анализ визуальной модели:");
+
+                analysisResults.AppendLine(
+                    string.IsNullOrWhiteSpace(monitorResponse)
+                        ? "Не удалось получить описание этого монитора."
+                        : monitorResponse);
+
+                analysisResults.AppendLine();
+
+                responseText.Text = analysisResults.ToString();
+
+                ChatScrollViewer.ScrollToEnd();
+            }
+
+            token.ThrowIfCancellationRequested();
+
+            ActivityText.Text = "Объединяю результаты анализа...";
+            AIStatusText.Text = "R.A.Y. Vision | Финализация";
+
+            string finalResponse =
+                "Анализ рабочего стола завершён.\n\n" +
+                analysisResults;
+
+            responseText.Text = finalResponse;
+
+            await _chatService.AddLocalExchangeAsync(
+                "Проанализируй каждый мой монитор.",
+                finalResponse);
+
+            RefreshHistoryList();
+
+            ActivityText.Text = "Анализ всех мониторов завершён";
+            AIStatusText.Text = "R.A.Y. Vision готов";
+        }
+        catch (OperationCanceledException)
+        {
+            ActivityText.Text = "Анализ отменён";
+            AIStatusText.Text = "Операция остановлена";
+        }
+        catch (Exception ex)
+        {
+            ActivityText.Text = "Ошибка анализа экрана";
+            AIStatusText.Text = ex.Message;
+
+            RayDialog.Error(
+                this,
+                "R.A.Y. Vision",
+                "Не удалось проанализировать экран.\n\n" + ex.Message);
+        }
+        finally
+        {
+            _generationCts?.Dispose();
+            _generationCts = null;
+
+            _isGenerating = false;
+
+            CaptureScreenButton.IsEnabled = true;
+            MessageInput.IsEnabled = !_isVoiceSessionActive;
+            SendButton.IsEnabled = !_isVoiceSessionActive;
+
+            MicButton.IsEnabled =
+                !_isInitializing && !_isVoiceSessionActive;
+
+            VoiceChatButton.IsEnabled = true;
+
+            ChatScrollViewer.ScrollToEnd();
+            MessageInput.Focus();
+        }
+    }
+
+    // ---------------------------------------------------------
+    // УПРАВЛЕНИЕ WINDOWS: ОДНА КОМАНДА
+    // ---------------------------------------------------------
+
+    private async Task ExecuteWindowsCommandAsync(
+        string userMessage,
+        RayCommand command,
+        bool speakResponse = false)
+    {
+        _isGenerating = true;
+
+        MessageInput.IsEnabled = false;
+        MicButton.IsEnabled = false;
+        SendButton.IsEnabled = false;
+
+        AddMessage("ВЫ", userMessage, true);
+        MessageInput.Clear();
+
+        ActivityText.Text = "Выполняю команду Windows...";
+        AIStatusText.Text = "Управление системой";
+
+        try
+        {
+            string result;
+
+            var permission = _actionPermissionService.Evaluate(command);
+
+            if (permission == ActionPermission.Denied)
+            {
+                result = "Действие запрещено: " + command.Target;
+            }
+            else if (permission == ActionPermission.RequiresConfirmation)
+            {
+                bool confirmed = RayDialog.Confirm(
+                    this,
+                    "Подтверждение действия",
+                    GetCommandConfirmationMessage(command),
+                    GetCommandConfirmationButton(command),
+                    "Отмена");
+
+                if (!confirmed)
+                {
+                    result = "Действие отменено пользователем.";
+                }
+                else
+                {
+                    result = await _windowsControlService.ExecuteAsync(command);
+                }
+            }
+            else
+            {
+                result = await _windowsControlService.ExecuteAsync(command);
+            }
+
+            if (IsCommandFailure(result))
+            {
+                string errorMessage =
+                    $"Не получилось выполнить команду: {userMessage}\n{result}";
+
+                await _chatService.AddLocalExchangeAsync(
+                    userMessage,
+                    errorMessage);
+
+                AddMessage("R.A.Y.", errorMessage, false);
+
+                if (speakResponse)
+                    await SpeakResponseSafelyAsync(errorMessage);
+
+                RefreshHistoryList();
+
+                ActivityText.Text = "Не удалось выполнить команду";
+                AIStatusText.Text = "Ошибка выполнения";
+            }
+            else
+            {
+                ActivityText.Text = "Команда выполнена";
+                AIStatusText.Text = "Система готова";
+            }
+        }
+        catch (Exception ex)
+        {
+            string errorMessage =
+                $"Не получилось выполнить команду: {userMessage}\n{ex.Message}";
+
+            await _chatService.AddLocalExchangeAsync(
+                userMessage,
+                errorMessage);
+
+            AddMessage("R.A.Y.", errorMessage, false);
+
+            if (speakResponse)
+                await SpeakResponseSafelyAsync(errorMessage);
+
+            ActivityText.Text = "Ошибка выполнения";
+            AIStatusText.Text = ex.Message;
+
+            RefreshHistoryList();
+        }
+        finally
+        {
+            _isGenerating = false;
+
+            MessageInput.IsEnabled = !_isVoiceSessionActive;
+            MicButton.IsEnabled = !_isInitializing && !_isVoiceSessionActive;
+            SendButton.IsEnabled = !_isVoiceSessionActive;
+            VoiceChatButton.IsEnabled = true;
+        }
+    }
+
+    // ---------------------------------------------------------
+    // УПРАВЛЕНИЕ WINDOWS: НЕСКОЛЬКО КОМАНД
+    // ---------------------------------------------------------
+
+    private async Task ExecuteWindowsCommandsAsync(
+        string userMessage,
+        System.Collections.Generic.IReadOnlyList<RayCommand> commands,
+        bool speakResponse = false)
+    {
+        if (commands == null || commands.Count == 0)
+            return;
+
+        _isGenerating = true;
+
+        MessageInput.IsEnabled = false;
+        MicButton.IsEnabled = false;
+        SendButton.IsEnabled = false;
+
+        AddMessage("ВЫ", userMessage, true);
+        MessageInput.Clear();
+
+        ActivityText.Text = "Выполняю команды Windows...";
+        AIStatusText.Text = $"Команд в очереди: {commands.Count}";
+
+        var failures = new System.Collections.Generic.List<string>();
+
+        try
+        {
+            foreach (var command in commands)
+            {
+                ActivityText.Text = $"Выполняю: {command.Target}";
+                AIStatusText.Text = command.Type.ToString();
+
+                try
+                {
+                    var permission = _actionPermissionService.Evaluate(command);
+
+                    if (permission == ActionPermission.Denied)
+                    {
+                        failures.Add(
+                            $"{command.Target}: действие запрещено.");
+
+                        continue;
+                    }
+
+                    if (permission == ActionPermission.RequiresConfirmation)
+                    {
+                        bool confirmed = RayDialog.Confirm(
+                            this,
+                            "Подтверждение действия",
+                            GetCommandConfirmationMessage(command),
+                            GetCommandConfirmationButton(command),
+                            "Отмена");
+
+                        if (!confirmed)
+                        {
+                            failures.Add(
+                                $"{command.Target}: действие отменено.");
+
+                            continue;
+                        }
+                    }
+
+                    string result =
+                        await _windowsControlService.ExecuteAsync(command);
+
+                    if (IsCommandFailure(result))
+                    {
+                        failures.Add(
+                            $"{command.Target}: {result}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(
+                        $"{command.Target}: ошибка выполнения. {ex.Message}");
+                }
+            }
+
+            if (failures.Count > 0)
+            {
+                string errorMessage =
+                    $"Не получилось выполнить команду: {userMessage}\n\n" +
+                    string.Join(Environment.NewLine, failures);
+
+                await _chatService.AddLocalExchangeAsync(
+                    userMessage,
+                    errorMessage);
+
+                AddMessage("R.A.Y.", errorMessage, false);
+
+                if (speakResponse)
+                    await SpeakResponseSafelyAsync(errorMessage);
+
+                RefreshHistoryList();
+
+                ActivityText.Text = "Некоторые команды не выполнены";
+                AIStatusText.Text = "Есть ошибки";
+            }
+            else
+            {
+                ActivityText.Text = "Команды выполнены";
+                AIStatusText.Text = "Система готова";
+            }
+        }
+        catch (Exception ex)
+        {
+            string errorMessage =
+                $"Не получилось выполнить команду: {userMessage}\n{ex.Message}";
+
+            await _chatService.AddLocalExchangeAsync(
+                userMessage,
+                errorMessage);
+
+            AddMessage("R.A.Y. CORE", errorMessage, false);
+
+            if (speakResponse)
+                await SpeakResponseSafelyAsync(errorMessage);
+
+            ActivityText.Text = "Ошибка выполнения";
+            AIStatusText.Text = ex.Message;
+        }
+        finally
+        {
+            _isGenerating = false;
+
+            MessageInput.IsEnabled = !_isVoiceSessionActive;
+            MicButton.IsEnabled =
+                !_isInitializing && !_isVoiceSessionActive;
+
+            SendButton.IsEnabled = !_isVoiceSessionActive;
+            VoiceChatButton.IsEnabled = true;
+        }
+    }
+
+    // ---------------------------------------------------------
+    // ОБЫЧНЫЙ ГОЛОСОВОЙ ВВОД
+    // ---------------------------------------------------------
+
+    private async void MicButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (_isVoiceSessionActive ||
+            _isVoiceBusy ||
+            _isGenerating ||
+            _isInitializing)
+        {
+            return;
+        }
+
+        _isVoiceBusy = true;
+        MicButton.IsEnabled = false;
+
+        try
+        {
+            if (!_isRecording)
+            {
+                MessageInput.Clear();
+
+                await _voiceInputService.StartRecordingAsync();
+
+                _isRecording = true;
+
+                MicButton.Style =
+                    (Style)FindResource("InputIconButtonActive");
+
+                MicButton.ToolTip = "Остановить запись";
+
+                ActivityText.Text = "Слушаю...";
+                AIStatusText.Text = "Живое распознавание активно";
+            }
+            else
+            {
+                _isRecording = false;
+
+                string recognizedText =
+                    await _voiceInputService.StopRecordingAsync();
+
+                MicButton.Style =
+                    (Style)FindResource("InputIconButtonInactive");
+
+                string finalText = recognizedText;
+
+                if (!string.IsNullOrWhiteSpace(recognizedText))
+                {
+                    ActivityText.Text = "Исправляю распознанную речь...";
+                    AIStatusText.Text = "Qwen корректирует текст";
+
+                    try
+                    {
+                        finalText =
+                            await _transcriptCorrectionService.CorrectAsync(
+                                _selectedModel,
+                                recognizedText);
+
+                        ActivityText.Text = "Коррекция завершена";
+                        AIStatusText.Text = "Текст обработан Qwen";
+                    }
+                    catch (Exception ex)
+                    {
+                        finalText = recognizedText;
+
+                        ActivityText.Text =
+                            "Используется исходный текст Whisper";
+
+                        AIStatusText.Text =
+                            "Корректор недоступен: " + ex.Message;
+                    }
+                }
+
+                MessageInput.Text = finalText;
+                MessageInput.CaretIndex = MessageInput.Text.Length;
+            }
+        }
+        catch (Exception ex)
+        {
+            _isRecording = false;
+
+            ActivityText.Text = "Ошибка голосового ввода";
+            AIStatusText.Text = "Ошибка микрофона";
+
+            RayDialog.Error(
+                this,
+                "R.A.Y. - Голосовая система",
+                "Не удалось выполнить голосовой ввод.\n\n" + ex.Message);
+        }
+        finally
+        {
+            _isVoiceBusy = false;
+
+            MicButton.IsEnabled =
+                !_isGenerating &&
+                !_isInitializing &&
+                !_isVoiceSessionActive;
+
+            if (_isRecording)
+            {
+                MicButton.Style =
+                    (Style)FindResource("InputIconButtonActive");
+
+                MicButton.ToolTip = "Остановить запись";
+            }
+            else
+            {
+                MicButton.Style =
+                    (Style)FindResource("InputIconButtonInactive");
+
+                MicButton.ToolTip = "Начать запись";
+            }
+
+            MessageInput.Focus();
+        }
+    }
+
+    // ---------------------------------------------------------
+    // НЕПРЕРЫВНЫЙ ГОЛОСОВОЙ РЕЖИМ
+    // ---------------------------------------------------------
+
+    private async void VoiceChatButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (_isVoiceSessionActive)
+        {
+            VoiceChatButton.IsEnabled = false;
+
+            _voiceSessionCts?.Cancel();
+            _generationCts?.Cancel();
+            _textToSpeechService.Stop();
+
+            ActivityText.Text = "Останавливаю голосовой режим...";
+            AIStatusText.Text = "Завершение разговора";
+
+            return;
+        }
+
+        if (_isGenerating || _isInitializing ||
+            _isVoiceBusy || _isRecording)
+        {
+            return;
+        }
+
+        _voiceSessionCts = new CancellationTokenSource();
+        CancellationToken token = _voiceSessionCts.Token;
+
+        _isVoiceSessionActive = true;
+
+        VoiceChatButton.Style =
+            (Style)FindResource("InputIconButtonActive");
+
+        VoiceChatButton.ToolTip = "Остановить голосовой диалог";
+
+        MessageInput.IsEnabled = false;
+        SendButton.IsEnabled = false;
+        MicButton.IsEnabled = false;
+
+        try
+        {
+            ActivityText.Text = "Голосовое общение активно";
+            AIStatusText.Text = "R.A.Y. слушает";
+
+            while (!token.IsCancellationRequested)
+            {
+                ActivityText.Text = "Слушаю тебя...";
+                AIStatusText.Text = "Ожидаю речь";
+
+                string recognizedText =
+                    await _voiceInputService.ListenForUtteranceAsync(token);
+
+                token.ThrowIfCancellationRequested();
+
+                if (string.IsNullOrWhiteSpace(recognizedText))
+                    continue;
+
+                ActivityText.Text = "Отправляю запрос...";
+                AIStatusText.Text = "R.A.Y. обрабатывает речь";
+
+                await SendMessageAsync(
+                    recognizedText,
+                    speakResponse: true,
+                    cancellationToken: token);
+
+                token.ThrowIfCancellationRequested();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Голосовой режим остановлен.
+        }
+        catch (Exception ex)
+        {
+            ActivityText.Text = "Ошибка голосового режима";
+            AIStatusText.Text = ex.Message;
+
+            RayDialog.Error(
+                this,
+                "R.A.Y. Voice",
+                "Ошибка голосового общения:\n\n" + ex.Message);
+        }
+        finally
+        {
+            _textToSpeechService.Stop();
+
+            _isVoiceSessionActive = false;
+
+            _voiceSessionCts?.Dispose();
+            _voiceSessionCts = null;
+
+            VoiceChatButton.ToolTip = "Начать голосовой диалог";
+            VoiceChatButton.IsEnabled = true;
+
+            MessageInput.IsEnabled = true;
+            SendButton.IsEnabled = true;
+            MicButton.IsEnabled = !_isInitializing && !_isGenerating;
+
+            ActivityText.Text = "Голосовой режим завершён";
+            AIStatusText.Text = "Система готова";
+
+            MessageInput.Focus();
+
+            VoiceChatButton.Style =
+                (Style)FindResource("InputIconButtonInactive");
+        }
+    }
+
+    // ---------------------------------------------------------
+    // ИНИЦИАЛИЗАЦИЯ
+    // ---------------------------------------------------------
+
+    private async void Window_Loaded(
+        object sender,
+        RoutedEventArgs e)
+    {
+        await InitializeAIAsync();
+    }
+
+    private async Task InitializeAIAsync()
+    {
+        _isInitializing = true;
+
+        ConnectionStatusText.Text = " ПРОВЕРКА...";
+        AIStatusText.Text = "Загрузка локальной памяти...";
+        AIModelNameText.Text = "Поиск моделей";
+
+        try
+        {
+            await _chatService.InitializeAsync();
+
+            RenderCurrentConversation();
+            RefreshHistoryList();
+
+            AIStatusText.Text = "Подключение к LM Studio...";
+
+            var models = await _modelManager.GetAvailableModelsAsync();
+
+            ModelSelector.ItemsSource = models;
+
+            if (models.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "LM Studio не обнаружила доступных моделей.");
+            }
+
+            int preferredIndex = models.IndexOf("qwen3.5-9b");
+
+            ModelSelector.SelectedIndex =
+                preferredIndex >= 0 ? preferredIndex : 0;
+
+            _selectedModel = models[ModelSelector.SelectedIndex];
+
+            ConnectionStatusText.Text = " ПОДКЛЮЧЕНО";
+            AIModelNameText.Text = _selectedModel;
+            AIStatusText.Text = $"Доступно моделей: {models.Count}";
+
+            AddMessage(
+                "R.A.Y. CORE",
+                "Связь с LM Studio установлена. Локальная память загружена. Я готов к работе.",
+                false);
+        }
+        catch (Exception ex)
+        {
+            ConnectionStatusText.Text = " НЕТ СВЯЗИ";
+            AIModelNameText.Text = "Модель не подключена";
+            AIStatusText.Text = "Ошибка инициализации";
+
+            AddMessage(
+                "R.A.Y. CORE",
+                "Не удалось инициализировать систему.\n\n" + ex.Message,
+                false);
+        }
+        finally
+        {
+            _isInitializing = false;
+            MessageInput.Focus();
+        }
+    }
+
+    // ---------------------------------------------------------
+    // ИСТОРИЯ ДИАЛОГОВ
+    // ---------------------------------------------------------
+
+    private void RefreshHistoryList()
+    {
+        _isRefreshingHistory = true;
+
+        try
+        {
+            HistoryListBox.ItemsSource = null;
+            HistoryListBox.ItemsSource = _chatService.Conversations;
+
+            if (_chatService.CurrentConversation is not null)
+            {
+                HistoryListBox.SelectedItem =
+                    _chatService.Conversations.FirstOrDefault(
+                        c => c.Id == _chatService.CurrentConversation.Id);
+            }
+        }
+        finally
+        {
+            _isRefreshingHistory = false;
+        }
+    }
+
+    private void RenderCurrentConversation()
+    {
+        ChatPanel.Children.Clear();
+
+        var conversation = _chatService.CurrentConversation;
+
+        if (conversation is null || conversation.Messages.Count == 0)
+        {
+            AddMessage(
+                "R.A.Y. CORE",
+                "Новый диалог создан. Ожидаю вашу команду.",
+                false);
+
+            return;
+        }
+
+        foreach (var message in conversation.Messages)
+        {
+            if (message.role == "user")
+            {
+                AddMessage("ВЫ", message.content, true);
+            }
+            else if (message.role == "assistant")
+            {
+                AddMessage("R.A.Y.", message.content, false);
+            }
+        }
+
+        ChatScrollViewer.ScrollToEnd();
+    }
+
+    private async void NewChatButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (_isGenerating)
+        {
+            RayDialog.Info(
+                this,
+                "R.A.Y.",
+                "Дождитесь завершения генерации ответа.");
+
+            return;
+        }
+
+        await _chatService.StartNewConversationAsync();
+
+        RenderCurrentConversation();
+        RefreshHistoryList();
+
+        MessageInput.Focus();
+    }
+
+    private async void HistoryListBox_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e)
+    {
+        if (_isRefreshingHistory ||
+            HistoryListBox.SelectedItem is not Conversation conversation)
+        {
+            return;
+        }
+
+        if (_isGenerating)
+        {
+            RayDialog.Info(
+                this,
+                "R.A.Y.",
+                "Сначала дождитесь завершения ответа.");
+
+            RefreshHistoryList();
+            return;
+        }
+
+        try
+        {
+            await _chatService.LoadConversationAsync(conversation.Id);
+
+            RenderCurrentConversation();
+            MessageInput.Focus();
+        }
+        catch (Exception ex)
+        {
+            RayDialog.Error(
+                this,
+                "Ошибка открытия диалога",
+                ex.Message);
+        }
+    }
+
+    private async void RenameChatButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (HistoryListBox.SelectedItem is not Conversation conversation)
+        {
+            RayDialog.Info(
+                this,
+                "Переименование диалога",
+                "Сначала выберите диалог.");
+
+            return;
+        }
+
+        string? newTitle = RayDialog.Prompt(
+            this,
+            "Переименование диалога",
+            "Введите новое название:",
+            conversation.Title);
+
+        if (string.IsNullOrWhiteSpace(newTitle))
+            return;
+
+        await _chatService.RenameConversationAsync(
+            conversation.Id,
+            newTitle);
+
+        RefreshHistoryList();
+    }
+
+    private async void DeleteChatButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (HistoryListBox.SelectedItem is not Conversation conversation)
+        {
+            RayDialog.Info(
+                this,
+                "Удаление диалога",
+                "Сначала выберите диалог.");
+
+            return;
+        }
+
+        bool confirmed = RayDialog.Confirm(
+            this,
+            "Удаление диалога",
+            $"Удалить диалог «{conversation.Title}»?\n\n" +
+            "Это действие нельзя отменить.",
+            "Удалить",
+            "Отмена");
+
+        if (!confirmed)
+            return;
+
+        if (_isGenerating)
+        {
+            RayDialog.Warning(
+                this,
+                "Удаление диалога",
+                "Нельзя удалять диалог во время генерации.");
+
+            return;
+        }
+
+        await _chatService.DeleteConversationAsync(conversation.Id);
+
+        RenderCurrentConversation();
+        RefreshHistoryList();
+    }
+
+    private void MemoryButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        var window = new MemoryWindow(_chatService)
+        {
+            Owner = this
+        };
+
+        window.ShowDialog();
+    }
+
+    // ---------------------------------------------------------
+    // ФОРМАТИРОВАНИЕ ТЕКСТА ДЛЯ PIPER
+    // ---------------------------------------------------------
+
+    private static string PrepareTextForSpeech(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+
+        text = Regex.Replace(
+            text,
+            @"```[\s\S]*?```",
+            " ");
+
+        text = Regex.Replace(
+            text,
+            @"\[([^\]]+)\]\([^)]+\)",
+            "$1");
+
+        text = Regex.Replace(
+            text,
+            @"https?://\S+",
+            " ");
+
+        text = Regex.Replace(
+            text,
+            @"(?m)^\s{0,3}#{1,6}\s*",
+            "");
+
+        text = Regex.Replace(
+            text,
+            @"(?m)^\s*[-*+]\s+",
+            "");
+
+        text = Regex.Replace(
+            text,
+            @"(?m)^\s*\d+[.)]\s+",
+            "");
+
+        text = Regex.Replace(
+            text,
+            @"(\*\*|__)(.*?)\1",
+            "$2");
+
+        text = Regex.Replace(
+            text,
+            @"(?<!\*)\*([^*\n]+)\*(?!\*)",
+            "$1");
+
+        text = Regex.Replace(
+            text,
+            @"(?<!_)_([^_\n]+)_(?!_)",
+            "$1");
+
+        text = Regex.Replace(
+            text,
+            @"[*_`~#>|\\]",
+            " ");
+
+        text = Regex.Replace(text, @"\s+", " ");
+        text = Regex.Replace(text, @"\s+([,.!?;:])", "$1");
+
+        text = Regex.Replace(
+            text,
+            @"[\uD800-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\uFE0F\u200D]",
+            " ");
+
+        return text.Trim();
+    }
+
+    // ---------------------------------------------------------
+    // ВЫБОР МОДЕЛИ
+    // ---------------------------------------------------------
+
+    private void ModelSelector_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e)
+    {
+        if (_isInitializing ||
+            ModelSelector.SelectedItem is not string model)
+        {
+            return;
+        }
+
+        _selectedModel = model;
+
+        AIModelNameText.Text = model;
+        AIStatusText.Text = "Модель выбрана";
+
+        AddMessage(
+            "R.A.Y. CORE",
+            $"Активная модель изменена на {model}.",
+            false);
+    }
+
+    // ---------------------------------------------------------
+    // ОТПРАВКА СООБЩЕНИЙ
+    // ---------------------------------------------------------
+
+    private async void SendButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (_isChatGenerating)
+        {
+            _generationCts?.Cancel();
+            return;
+        }
+
+        await SendMessageAsync();
+    }
+
+    private void MessageInput_TextChanged(
+        object sender,
+        TextChangedEventArgs e)
+    {
+        Dispatcher.BeginInvoke(new Action(UpdateMessageInputHeight));
+    }
+
+    private void UpdateMessageInputHeight()
+    {
+        if (MessageInput == null)
+            return;
+
+        const double minHeight = 42;
+        const double maxHeight = 140;
+
+        double lineHeight = MessageInput.FontSize * 1.45;
+        int lines = Math.Max(1, MessageInput.LineCount);
+
+        double desiredHeight =
+            lines * lineHeight +
+            MessageInput.Padding.Top +
+            MessageInput.Padding.Bottom + 4;
+
+        MessageInput.Height = Math.Clamp(
+            desiredHeight,
+            minHeight,
+            maxHeight);
+    }
+
+    private async void MessageInput_KeyDown(
+        object sender,
+        KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter &&
+            Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            await SendMessageAsync();
+        }
+        else if (e.Key == Key.Escape && _isGenerating)
+        {
+            e.Handled = true;
+            _generationCts?.Cancel();
+        }
+    }
+
+    // ---------------------------------------------------------
+    // ГЛАВНЫЙ МАРШРУТИЗАТОР СООБЩЕНИЙ
+    // ---------------------------------------------------------
+
+    private async Task SendMessageAsync(
+        string? messageOverride = null,
+        bool speakResponse = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (_isGenerating ||
+            _isInitializing ||
+            _isVoiceBusy ||
+            _isRecording ||
+            (_isVoiceSessionActive && messageOverride is null))
+        {
+            return;
+        }
+
+        string message = messageOverride ?? MessageInput.Text.Trim();
+
+        if (string.IsNullOrWhiteSpace(message))
+            return;
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // 1. Сначала проверяем команды управления интерфейсом.
+        if (_uiCommandRouter.TryParse(message, out var uiCommand))
+        {
+            await ExecuteUICommandAsync(
+                message,
+                uiCommand,
+                speakResponse,
+                cancellationToken);
+
+            return;
+        }
+
+        // 2. Затем проверяем команды управления Windows.
+        if (_commandRouter.TryParseMany(message, out var commands))
+        {
+            if (commands.Count == 1)
+            {
+                await ExecuteWindowsCommandAsync(
+                    message,
+                    commands[0],
+                    speakResponse);
+            }
+            else
+            {
+                await ExecuteWindowsCommandsAsync(
+                    message,
+                    commands,
+                    speakResponse);
+            }
+
+            return;
+        }
+
+        // 3. Если это не команда, отправляем запрос в Qwen.
+        if (string.IsNullOrWhiteSpace(_selectedModel))
+        {
+            AddMessage(
+                "R.A.Y. CORE",
+                "Сначала необходимо выбрать языковую модель.",
+                false);
+
+            return;
+        }
+
+        AddMessage("ВЫ", message, true);
+
+        MessageInput.Clear();
+
+        _isGenerating = true;
+        _isChatGenerating = true;
+
+        MessageInput.IsEnabled = true;
+        MicButton.IsEnabled = false;
+
+        SendButton.IsEnabled = true;
+        SendButton.Content = "■";
+        SendButton.ToolTip = "Остановить генерацию";
+
+        ActivityText.Text = "R.A.Y. формирует ответ...";
+        AIStatusText.Text = "Генерация ответа";
+
+        var responseText = AddMessage(
+            "R.A.Y.",
+            "Анализирую запрос...",
+            false);
+
+        _generationCts = cancellationToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken)
+            : new CancellationTokenSource();
+
+        CancellationToken generationToken = _generationCts.Token;
+
+        try
+        {
+            string response = await _chatService.SendAsync(
+                _selectedModel,
+                message,
+                generationToken);
+
+            responseText.Text = string.IsNullOrWhiteSpace(response)
+                ? "Модель вернула пустой ответ."
+                : response;
+
+            if (speakResponse && !string.IsNullOrWhiteSpace(response))
+            {
+                await SpeakResponseSafelyAsync(
+                    response,
+                    generationToken);
+            }
+
+            RefreshHistoryList();
+        }
+        catch (OperationCanceledException)
+        {
+            responseText.Text = "Генерация ответа отменена.";
+        }
+        catch (Exception ex)
+        {
+            responseText.Text =
+                "Не удалось получить ответ от модели.\n\n" +
+                ex.Message;
+
+            AIStatusText.Text = "Ошибка генерации";
+        }
+        finally
+        {
+            _generationCts?.Dispose();
+            _generationCts = null;
+
+            _isGenerating = false;
+            _isChatGenerating = false;
+
+            CaptureScreenButton.IsEnabled = true;
+
+            MessageInput.IsEnabled = !_isVoiceSessionActive;
+            SendButton.IsEnabled = !_isVoiceSessionActive;
+
+            SendButton.Content = "↑";
+            SendButton.ToolTip = "Отправить сообщение";
+
+            MicButton.IsEnabled =
+                !_isInitializing && !_isVoiceSessionActive;
+
+            VoiceChatButton.IsEnabled = true;
+
+            ChatScrollViewer.ScrollToEnd();
+            MessageInput.Focus();
+        }
+    }
+
+    // ---------------------------------------------------------
+    // ДОБАВЛЕНИЕ СООБЩЕНИЙ В ИНТЕРФЕЙС
+    // ---------------------------------------------------------
+
+    private TextBlock AddMessage(
+        string author,
+        string message,
+        bool isUser)
+    {
+        var container = new Border
+        {
+            Background = new SolidColorBrush(
+                (Color)ColorConverter.ConvertFromString(
+                    isUser ? "#252525" : "#191919")!),
+
+            BorderBrush = new SolidColorBrush(
+                (Color)ColorConverter.ConvertFromString("#303030")!),
+
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(17, 14, 17, 14),
+            Margin = new Thickness(0, 7, 0, 7),
+            MaxWidth = 540,
+
+            HorizontalAlignment = isUser
+                ? HorizontalAlignment.Right
+                : HorizontalAlignment.Left
+        };
+
+        var content = new StackPanel();
+
+        var title = new TextBlock
+        {
+            Text = author,
+
+            Foreground = new SolidColorBrush(
+                (Color)ColorConverter.ConvertFromString(
+                    isUser ? "#E5E5E5" : "#AFAFAF")!),
+
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 11
+        };
+
+        var body = new TextBlock
+        {
+            Text = message,
+
+            Foreground = new SolidColorBrush(
+                (Color)ColorConverter.ConvertFromString("#F2F2F2")!),
+
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 20,
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+
+        content.Children.Add(title);
+        content.Children.Add(body);
+
+        container.Child = content;
+
+        ChatPanel.Children.Add(container);
+        ChatScrollViewer.ScrollToEnd();
+
+        return body;
+    }
+
+    // ---------------------------------------------------------
+    // ЗАКРЫТИЕ ПРИЛОЖЕНИЯ
+    // ---------------------------------------------------------
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _voiceSessionCts?.Cancel();
+        _generationCts?.Cancel();
+
+        _textToSpeechService.Stop();
+
+        _voiceInputService.Dispose();
+        _textToSpeechService.Dispose();
+
+        base.OnClosed(e);
+    }
+}
