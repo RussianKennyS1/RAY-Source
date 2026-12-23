@@ -22,7 +22,7 @@ public sealed class VoiceInputService : IDisposable
     private const float VadStartThreshold = 0.0045f;
     private const float VadContinueThreshold = 0.0025f;
 
-    private const int VadSilenceMilliseconds = 750;
+    private const int VadSilenceMilliseconds = 500;
     private const int VadPreRollMilliseconds = 400;
     private const int VadNoSpeechTimeoutSeconds = 15;
     private const int VadMaxUtteranceSeconds = 30;
@@ -229,16 +229,11 @@ public sealed class VoiceInputService : IDisposable
 
             StatusChanged?.Invoke(
                 $"Whisper Runtime: {runtime}");
-            // Основной язык речи — русский, но говорящий может свободно
-            // переключаться на английский. Не перечисляем заранее известные
-            // имена папок и приложений: распознавание должно опираться на аудио.
+            // Автоопределение языка помогает смешанной русско-английской речи.
+            // Не задаём фиксированный словарь или initial prompt: модель должна
+            // распознавать незнакомые имена и названия по самому аудио.
             _processor = _factory.CreateBuilder()
-                .WithLanguage("ru")
-                .WithPrompt(
-                    "Естественная разговорная речь на русском языке с возможными " +
-                    "английскими словами и фразами. Сохраняй исходные слова на том " +
-                    "языке, на котором они произнесены.")
-                .WithCarryInitialPrompt(true)
+                .WithLanguage("auto")
                 .Build();
 
             StatusChanged?.Invoke(
@@ -397,7 +392,7 @@ public sealed class VoiceInputService : IDisposable
         TextUpdated?.Invoke(_committedText);
 
         StatusChanged?.Invoke(
-            "Слушаю... Определяю язык автоматически.");
+            "Слушаю... Можно говорить.");
     }
 
     private static MemoryStream CreateWavStream(float[] samples)
