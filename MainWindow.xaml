@@ -651,21 +651,24 @@
                               SelectionChanged="ModelSelector_SelectionChanged"
                               ToolTip="Выбор языковой модели"/>
 
-                    <Border Background="#222222"
-                            BorderBrush="#414141"
+                    <Border x:Name="ConnectionStatusBadge"
+                            Background="#302A1B"
+                            BorderBrush="#80652A"
                             BorderThickness="1"
                             CornerRadius="20"
                             Padding="12,7"
                             Margin="12,0,0,0">
                         <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="7"
+                            <Ellipse x:Name="ConnectionStatusIndicator"
+                                     Width="7"
                                      Height="7"
-                                     Fill="#BDBDBD"
+                                     Fill="#F5C451"
                                      VerticalAlignment="Center"/>
                             <TextBlock x:Name="ConnectionStatusText"
-                                       Text=" ПОДКЛЮЧЕНИЕ..."
-                                       Foreground="#E0E0E0"
+                                       Text=" ПРОВЕРКА..."
+                                       Foreground="#F5D98A"
                                        FontSize="10"
+                                       FontWeight="SemiBold"
                                        Margin="7,0,0,0"/>
                         </StackPanel>
                     </Border>
