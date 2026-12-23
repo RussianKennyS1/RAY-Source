@@ -56,6 +56,7 @@ public partial class MainWindow : Window
     private bool _isVoiceBusy;
     private bool _isVoiceSessionActive;
     private Stopwatch? _ordinaryVoiceTimer;
+    private CancellationTokenSource? _ordinaryMicCts;
 
     // ---------------------------------------------------------
     // КОНСТРУКТОР
@@ -1589,6 +1590,15 @@ public partial class MainWindow : Window
         object sender,
         RoutedEventArgs e)
     {
+        // Повторное нажатие отменяет текущее прослушивание.
+        if (_isRecording && _ordinaryMicCts is not null)
+        {
+            _ordinaryMicCts.Cancel();
+            ActivityText.Text = "Останавливаю запись...";
+            AIStatusText.Text = "Отмена голосового ввода";
+            return;
+        }
+
         if (_isVoiceSessionActive ||
             _isVoiceBusy ||
             _isGenerating ||
@@ -1598,99 +1608,94 @@ public partial class MainWindow : Window
         }
 
         _isVoiceBusy = true;
-        MicButton.IsEnabled = false;
+        _isRecording = true;
+        _ordinaryMicCts = new CancellationTokenSource();
+        CancellationToken token = _ordinaryMicCts.Token;
+
+        var totalTimer = Stopwatch.StartNew();
+
+        MicButton.IsEnabled = true;
+        MicButton.Style =
+            (Style)FindResource("InputIconButtonActive");
+        MicButton.ToolTip = "Остановить запись";
+
+        MessageInput.Clear();
 
         try
         {
-            if (!_isRecording)
+            ActivityText.Text = "Слушаю... Говори обычным голосом.";
+            AIStatusText.Text = "Ожидаю начало речи";
+
+            // Используем тот же VAD и тот же захват цельной фразы,
+            // что и в непрерывном голосовом диалоге.
+            string recognizedText =
+                await _voiceInputService.ListenForUtteranceAsync(token);
+
+            token.ThrowIfCancellationRequested();
+
+            string finalText = recognizedText;
+            var correctionTimer = Stopwatch.StartNew();
+
+            if (!string.IsNullOrWhiteSpace(recognizedText))
             {
-                MessageInput.Clear();
+                ActivityText.Text = "Речь распознана. Исправляю текст...";
+                AIStatusText.Text = "Qwen корректирует транскрипт";
 
-                await _voiceInputService.StartRecordingAsync();
-                _ordinaryVoiceTimer = Stopwatch.StartNew();
-
-                _isRecording = true;
-
-                MicButton.Style =
-                    (Style)FindResource("InputIconButtonActive");
-
-                MicButton.ToolTip = "Остановить запись";
-
-                ActivityText.Text = "Слушаю...";
-                AIStatusText.Text = "Живое распознавание активно";
-            }
-            else
-            {
-                _isRecording = false;
-
-                var finalizationTimer = Stopwatch.StartNew();
-                string recognizedText =
-                    await _voiceInputService.StopRecordingAsync();
-                finalizationTimer.Stop();
-
-                MicButton.Style =
-                    (Style)FindResource("InputIconButtonInactive");
-
-                string finalText = recognizedText;
-                var correctionTimer = new Stopwatch();
-
-                if (!string.IsNullOrWhiteSpace(recognizedText))
+                try
                 {
-                    ActivityText.Text = "Исправляю распознанную речь...";
-                    AIStatusText.Text = "Qwen корректирует текст";
-
-                    try
-                    {
-                        correctionTimer.Start();
-                        finalText =
-                            await _transcriptCorrectionService.CorrectAsync(
-                                _selectedModel,
-                                recognizedText);
-                        correctionTimer.Stop();
-
-                        ActivityText.Text = "Коррекция завершена";
-                        AIStatusText.Text = "Текст обработан Qwen";
-                    }
-                    catch (Exception ex)
-                    {
-                        if (correctionTimer.IsRunning)
-                            correctionTimer.Stop();
-
-                        finalText = recognizedText;
-
-                        ActivityText.Text =
-                            "Используется исходный текст Whisper";
-
-                        AIStatusText.Text =
-                            "Корректор недоступен: " + ex.Message;
-                    }
+                    finalText =
+                        await _transcriptCorrectionService.CorrectAsync(
+                            _selectedModel,
+                            recognizedText,
+                            token);
                 }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    finalText = recognizedText;
+                    AIStatusText.Text =
+                        "Корректор недоступен, использую текст Whisper: " + ex.Message;
+                }
+            }
 
+            correctionTimer.Stop();
+            totalTimer.Stop();
+
+            if (!string.IsNullOrWhiteSpace(finalText))
+            {
                 MessageInput.Text = finalText;
                 MessageInput.CaretIndex = MessageInput.Text.Length;
-
-                _ordinaryVoiceTimer?.Stop();
-                double totalSeconds = _ordinaryVoiceTimer?.Elapsed.TotalSeconds ?? 0;
-                _ordinaryVoiceTimer = null;
-
-                AIStatusText.ToolTip =
-                    $"WHISPER: {recognizedText}\n\n" +
-                    $"Время записи: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
-                    $"Суммарное время распознавания Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с\n" +
-                    $"Завершение обработки после остановки: {finalizationTimer.Elapsed.TotalSeconds:F2} с\n" +
-                    $"Коррекция текста Qwen: {correctionTimer.Elapsed.TotalSeconds:F2} с\n" +
-                    $"Общее время от начала записи до готового текста: {totalSeconds:F2} с\n\n" +
-                    $"ИТОГОВЫЙ ТЕКСТ: {finalText}";
-
+                ActivityText.Text = "Голосовой ввод завершён";
                 AIStatusText.Text =
                     $"Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F1} с | " +
                     $"Qwen: {correctionTimer.Elapsed.TotalSeconds:F1} с";
             }
+            else
+            {
+                ActivityText.Text = "Речь не распознана";
+                AIStatusText.Text =
+                    "Не удалось обнаружить речь. Попробуй говорить обычным голосом ближе к микрофону.";
+            }
+
+            AIStatusText.ToolTip =
+                $"WHISPER: {recognizedText}\n\n" +
+                $"Захват фразы с VAD: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
+                $"Распознавание Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с\n" +
+                $"Коррекция Qwen: {correctionTimer.Elapsed.TotalSeconds:F2} с\n" +
+                $"Общее время: {totalTimer.Elapsed.TotalSeconds:F2} с\n\n" +
+                $"ИТОГОВЫЙ ТЕКСТ: {finalText}";
+        }
+        catch (OperationCanceledException)
+        {
+            totalTimer.Stop();
+            ActivityText.Text = "Голосовой ввод остановлен";
+            AIStatusText.Text = "Запись отменена";
         }
         catch (Exception ex)
         {
-            _isRecording = false;
-
             ActivityText.Text = "Ошибка голосового ввода";
             AIStatusText.Text = "Ошибка микрофона";
 
@@ -1701,27 +1706,20 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _isRecording = false;
             _isVoiceBusy = false;
+
+            _ordinaryMicCts?.Dispose();
+            _ordinaryMicCts = null;
 
             MicButton.IsEnabled =
                 !_isGenerating &&
                 !_isInitializing &&
                 !_isVoiceSessionActive;
 
-            if (_isRecording)
-            {
-                MicButton.Style =
-                    (Style)FindResource("InputIconButtonActive");
-
-                MicButton.ToolTip = "Остановить запись";
-            }
-            else
-            {
-                MicButton.Style =
-                    (Style)FindResource("InputIconButtonInactive");
-
-                MicButton.ToolTip = "Начать запись";
-            }
+            MicButton.Style =
+                (Style)FindResource("InputIconButtonInactive");
+            MicButton.ToolTip = "Начать запись";
 
             MessageInput.Focus();
         }
