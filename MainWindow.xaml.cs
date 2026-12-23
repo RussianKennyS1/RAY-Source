@@ -366,9 +366,19 @@ public partial class MainWindow : Window
                         cancellationToken,
                         hasApplicationTarget ? scopedWindows : null);
 
-                    if (ocrResults.Count == 0)
+                    if (ocrResults.Count == 0 &&
+                        !RequiresVisualIconSearch(command.Target))
                     {
-                        ActivityText.Text = "Визуальный поиск иконок и кнопок...";
+                        responseMessage.Text =
+                            "UI Automation и OCR не нашли подходящий элемент. " +
+                            "Тяжёлый визуальный анализ пропущен, потому что запрос не указывает на графическую иконку. " +
+                            "Уточни название элемента или попроси найти именно значок/крестик.";
+                        ActivityText.Text = "Текстовый поиск завершён";
+                        AIStatusText.Text = "UI Automation + OCR";
+                    }
+                    else if (ocrResults.Count == 0)
+                    {
+                        ActivityText.Text = "Визуальный поиск иконок...";
                         AIStatusText.Text = "R.A.Y. Vision / Visual AI";
 
                         var visualResults = await _visualElementFinderService.FindAsync(
@@ -824,6 +834,17 @@ public partial class MainWindow : Window
         RoutedEventArgs e)
     {
         Close();
+    }
+
+    private static bool RequiresVisualIconSearch(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return false;
+
+        return Regex.IsMatch(
+            query,
+            @"(крестик|иконк\\w*|значок|шестер\\w*|луп\\w*|три\\s+точки|три\\s+полос|без\\s+текста|пиктограмм\\w*|графическ\\w*)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     private static bool TryParseCloseTabRequest(
