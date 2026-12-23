@@ -2834,9 +2834,17 @@ public partial class MainWindow : Window
             Background = new SolidColorBrush(Color.FromRgb(15, 15, 15)),
             Foreground = Brushes.White,
             FontFamily = new FontFamily("Segoe UI"),
-            WindowStyle = WindowStyle.SingleBorderWindow,
+            WindowStyle = WindowStyle.None,
             ResizeMode = ResizeMode.CanResize
         };
+
+        System.Windows.Shell.WindowChrome.SetWindowChrome(manager, new System.Windows.Shell.WindowChrome
+        {
+            CaptionHeight = 42,
+            ResizeBorderThickness = new Thickness(6),
+            GlassFrameThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(0)
+        });
 
         Button MakeButton(string text, bool primary = false)
         {
@@ -2861,7 +2869,65 @@ public partial class MainWindow : Window
 
         FrameworkElement BuildContent()
         {
-            var root = new DockPanel { Margin = new Thickness(20) };
+            var root = new Grid();
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(42) });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            var titleBar = new Grid
+            {
+                Background = new SolidColorBrush(Color.FromRgb(9, 9, 9)),
+                Height = 42
+            };
+            titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var appTitle = new TextBlock
+            {
+                Text = "R.A.Y.  |  ВЛОЖЕНИЯ",
+                Foreground = new SolidColorBrush(Color.FromRgb(170, 170, 170)),
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(17, 0, 0, 0)
+            };
+            titleBar.Children.Add(appTitle);
+
+            var titleButtons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            var closeWindowButton = new Button
+            {
+                Content = "×",
+                Width = 48,
+                Background = Brushes.Transparent,
+                Foreground = new SolidColorBrush(Color.FromRgb(180, 180, 180)),
+                BorderThickness = new Thickness(0),
+                FontSize = 18,
+                Cursor = Cursors.Hand
+            };
+            System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(closeWindowButton, true);
+            closeWindowButton.Click += (_, _) => manager.Close();
+            closeWindowButton.MouseEnter += (_, _) =>
+            {
+                closeWindowButton.Background = new SolidColorBrush(Color.FromRgb(190, 45, 45));
+                closeWindowButton.Foreground = Brushes.White;
+            };
+            closeWindowButton.MouseLeave += (_, _) =>
+            {
+                closeWindowButton.Background = Brushes.Transparent;
+                closeWindowButton.Foreground = new SolidColorBrush(Color.FromRgb(180, 180, 180));
+            };
+            titleButtons.Children.Add(closeWindowButton);
+            Grid.SetColumn(titleButtons, 1);
+            titleBar.Children.Add(titleButtons);
+            Grid.SetRow(titleBar, 0);
+            root.Children.Add(titleBar);
+
+            var body = new DockPanel { Margin = new Thickness(20) };
+            Grid.SetRow(body, 1);
+            root.Children.Add(body);
 
             var header = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
             header.Children.Add(new TextBlock
@@ -2879,7 +2945,7 @@ public partial class MainWindow : Window
                 Margin = new Thickness(0, 5, 0, 0)
             });
             DockPanel.SetDock(header, Dock.Top);
-            root.Children.Add(header);
+            body.Children.Add(header);
 
             var footer = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 15, 0, 0) };
             var clearButton = MakeButton("Очистить всё");
@@ -2899,7 +2965,7 @@ public partial class MainWindow : Window
             footer.Children.Add(closeButton);
 
             DockPanel.SetDock(footer, Dock.Bottom);
-            root.Children.Add(footer);
+            body.Children.Add(footer);
 
             var scroll = new ScrollViewer
             {
