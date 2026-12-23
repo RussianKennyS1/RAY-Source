@@ -2137,14 +2137,15 @@ public partial class MainWindow : Window
 
                 if (!string.IsNullOrWhiteSpace(finalText))
                 {
-                    ActivityText.Text = "Проверяю распознанный текст...";
-                    AIStatusText.Text = "Коррекция транскрипции";
-
-                    string correctedText =
-                        await CorrectVoiceTranscriptSafelyAsync(finalText);
-
-                    MessageInput.Text = BuildDictationText(correctedText);
+                    // Показываем результат Whisper сразу. Не блокируем диктовку
+                    // ожиданием ответа локальной языковой модели.
+                    MessageInput.Text = BuildDictationText(finalText);
                     MessageInput.CaretIndex = MessageInput.Text.Length;
+
+                    AIStatusText.ToolTip =
+                        $"WHISPER: {finalText}\n\n" +
+                        $"Время записи: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
+                        $"Время распознавания: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с";
                 }
 
                 ActivityText.Text = "Диктовка завершена";
@@ -2308,13 +2309,9 @@ public partial class MainWindow : Window
                 if (string.IsNullOrWhiteSpace(recognizedText))
                     continue;
 
-                // Correct the final utterance once, after Whisper has finished decoding.
-                // Never run correction on partial audio chunks.
-                ActivityText.Text = "Проверяю распознанную фразу...";
-                AIStatusText.Text = "Коррекция транскрипции";
-
-                string finalText =
-                    await CorrectVoiceTranscriptSafelyAsync(recognizedText, token);
+                // Отправляем результат Whisper сразу. Qwen не должна задерживать
+                // голосовой диалог на дополнительный проход коррекции.
+                string finalText = recognizedText;
 
                 AIStatusText.ToolTip =
                     $"WHISPER: {recognizedText}\n\n" +
