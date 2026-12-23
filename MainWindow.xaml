@@ -761,18 +761,37 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <ScrollViewer x:Name="AttachmentScroller"
-                                  Grid.Row="0"
-                                  Height="58"
-                                  Margin="2,0,2,5"
-                                  HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Disabled"
-                                  Visibility="Collapsed"
-                                  CanContentScroll="True">
-                        <StackPanel x:Name="AttachmentPanel"
-                                    Orientation="Horizontal"
-                                    VerticalAlignment="Center"/>
-                    </ScrollViewer>
+                    <Border x:Name="AttachmentScroller"
+                            Grid.Row="0"
+                            Height="38"
+                            Margin="2,0,2,6"
+                            Visibility="Collapsed"
+                            Background="#202020"
+                            BorderBrush="#383838"
+                            BorderThickness="1"
+                            CornerRadius="10">
+                        <Button x:Name="AttachmentManageButton"
+                                Click="ManageAttachments_Click"
+                                Background="Transparent"
+                                Foreground="#D8D8D8"
+                                BorderThickness="0"
+                                Padding="12,4"
+                                HorizontalContentAlignment="Left"
+                                Cursor="Hand"
+                                ToolTip="Открыть управление вложениями">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="📎" FontSize="13" Margin="0,0,9,0"/>
+                                <TextBlock x:Name="AttachmentSummaryText"
+                                           Text="Вложения"
+                                           FontSize="11"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="  ·  Управление"
+                                           Foreground="#858585"
+                                           FontSize="10"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Border>
 
                     <TextBox x:Name="MessageInput"
                              Grid.Row="1"
