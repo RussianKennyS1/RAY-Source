@@ -1,4 +1,3 @@
-﻿
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -37,11 +36,21 @@ public sealed class UIWindowInfo
 {
     public string Title { get; init; } = string.Empty;
     public int ProcessId { get; init; }
+    public long WindowHandle { get; init; }
 
     public double X { get; init; }
     public double Y { get; init; }
     public double Width { get; init; }
     public double Height { get; init; }
+
+    public bool IsVisible { get; init; }
+    public bool IsMinimized { get; init; }
+    public bool IsForeground { get; init; }
+
+    public string StateDescription =>
+        !IsVisible ? "скрыто" :
+        IsMinimized ? "свёрнуто" :
+        IsForeground ? "активно" : "открыто, неактивно";
 
     public List<UIElementInfo> Elements { get; init; } = new();
 }
@@ -51,6 +60,27 @@ public sealed class UIAutomationService
     private const int MaxElementsPerWindow = 3000;
     private const int MaxTreeDepth = 30;
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+
     public List<UIWindowInfo> GetOpenWindows()
     {
         var result = new List<UIWindowInfo>();
@@ -58,22 +88,25 @@ public sealed class UIAutomationService
         try
         {
             AutomationElement root = AutomationElement.RootElement;
-
             AutomationElementCollection windows = root.FindAll(
                 TreeScope.Children,
                 System.Windows.Automation.Condition.TrueCondition);
+
+            IntPtr foregroundWindow = GetForegroundWindow();
 
             foreach (AutomationElement window in windows)
             {
                 try
                 {
-                    if (!TryGetWindowInfo(window, out var windowInfo))
+                    if (!TryGetWindowInfo(window, foregroundWindow, out var windowInfo))
                         continue;
 
-                    CollectElements(
-                        window,
-                        windowInfo.Elements,
-                        0);
+                    // У свёрнутого окна нет надёжных экранных координат.
+                    // Его состояние сохраняем, но дерево элементов не сканируем.
+                    if (windowInfo.IsVisible && !windowInfo.IsMinimized)
+                    {
+                        CollectElements(window, windowInfo.Elements, 0);
+                    }
 
                     result.Add(windowInfo);
                 }
@@ -109,6 +142,7 @@ public sealed class UIAutomationService
 
     private static bool TryGetWindowInfo(
         AutomationElement window,
+        IntPtr foregroundWindow,
         out UIWindowInfo windowInfo)
     {
         windowInfo = null!;
@@ -116,32 +150,42 @@ public sealed class UIAutomationService
         try
         {
             var current = window.Current;
-            string title = current.Name;
+            string title = current.Name ?? string.Empty;
 
             if (string.IsNullOrWhiteSpace(title))
                 return false;
 
-            if (current.IsOffscreen)
-                return false;
+            IntPtr handle = new(current.NativeWindowHandle);
+            bool isVisible = handle != IntPtr.Zero && IsWindowVisible(handle);
+            bool isMinimized = handle != IntPtr.Zero && IsIconic(handle);
+            bool isForeground = handle != IntPtr.Zero && handle == foregroundWindow;
 
             Rect bounds = current.BoundingRectangle;
-
-            if (bounds.IsEmpty ||
-                bounds.Width <= 0 ||
-                bounds.Height <= 0)
+            if ((bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) &&
+                handle != IntPtr.Zero &&
+                GetWindowRect(handle, out NativeRect nativeRect))
             {
-                return false;
+                bounds = new Rect(
+                    nativeRect.Left,
+                    nativeRect.Top,
+                    Math.Max(0, nativeRect.Right - nativeRect.Left),
+                    Math.Max(0, nativeRect.Bottom - nativeRect.Top));
             }
 
             windowInfo = new UIWindowInfo
             {
                 Title = title,
                 ProcessId = current.ProcessId,
+                WindowHandle = handle.ToInt64(),
 
-                X = bounds.X,
-                Y = bounds.Y,
-                Width = bounds.Width,
-                Height = bounds.Height
+                X = bounds.IsEmpty ? 0 : bounds.X,
+                Y = bounds.IsEmpty ? 0 : bounds.Y,
+                Width = bounds.IsEmpty ? 0 : bounds.Width,
+                Height = bounds.IsEmpty ? 0 : bounds.Height,
+
+                IsVisible = isVisible,
+                IsMinimized = isMinimized,
+                IsForeground = isForeground
             };
 
             return true;
@@ -165,11 +209,8 @@ public sealed class UIAutomationService
         List<UIElementInfo> results,
         int depth)
     {
-        if (depth >= MaxTreeDepth ||
-            results.Count >= MaxElementsPerWindow)
-        {
+        if (depth >= MaxTreeDepth || results.Count >= MaxElementsPerWindow)
             return;
-        }
 
         AutomationElementCollection children;
 
@@ -179,18 +220,9 @@ public sealed class UIAutomationService
                 TreeScope.Children,
                 System.Windows.Automation.Condition.TrueCondition);
         }
-        catch (ElementNotAvailableException)
-        {
-            return;
-        }
-        catch (InvalidOperationException)
-        {
-            return;
-        }
-        catch (COMException)
-        {
-            return;
-        }
+        catch (ElementNotAvailableException) { return; }
+        catch (InvalidOperationException) { return; }
+        catch (COMException) { return; }
 
         foreach (AutomationElement element in children)
         {
@@ -200,29 +232,13 @@ public sealed class UIAutomationService
             try
             {
                 if (TryCreateElementInfo(element, out var info))
-                {
                     results.Add(info);
-                }
 
-                // Даже если свойства элемента недоступны,
-                // пытаемся исследовать его дочерние элементы.
-                CollectElements(
-                    element,
-                    results,
-                    depth + 1);
+                CollectElements(element, results, depth + 1);
             }
-            catch (ElementNotAvailableException)
-            {
-                // Пропускаем исчезнувший элемент.
-            }
-            catch (InvalidOperationException)
-            {
-                // Пропускаем элемент с недоступным состоянием.
-            }
-            catch (COMException)
-            {
-                // Пропускаем элемент с ошибкой UI Automation.
-            }
+            catch (ElementNotAvailableException) { }
+            catch (InvalidOperationException) { }
+            catch (COMException) { }
         }
     }
 
@@ -235,7 +251,6 @@ public sealed class UIAutomationService
         try
         {
             var current = element.Current;
-
             Rect bounds = current.BoundingRectangle;
 
             bool hasBounds =
@@ -270,7 +285,6 @@ public sealed class UIAutomationService
                 ControlType = current.ControlType?.ProgrammaticName ?? "Unknown",
                 AutomationId = current.AutomationId ?? string.Empty,
                 ClassName = current.ClassName ?? string.Empty,
-
                 ProcessId = current.ProcessId,
 
                 X = hasBounds ? bounds.X : 0,
@@ -290,44 +304,31 @@ public sealed class UIAutomationService
 
             return true;
         }
-        catch (ElementNotAvailableException)
-        {
-            return false;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
-        catch (COMException)
-        {
-            return false;
-        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (COMException) { return false; }
     }
 
     public string GetWindowsDescription()
     {
         var windows = GetOpenWindows();
-
         var description = new StringBuilder();
 
         foreach (var window in windows)
         {
             description.AppendLine($"ОКНО: {window.Title}");
             description.AppendLine($"PID: {window.ProcessId}");
-
+            description.AppendLine($"HWND: 0x{window.WindowHandle:X}");
+            description.AppendLine($"Состояние: {window.StateDescription}");
             description.AppendLine(
-                $"Расположение: X={window.X:F0}, " +
-                $"Y={window.Y:F0}, " +
-                $"W={window.Width:F0}, " +
-                $"H={window.Height:F0}");
+                $"Расположение: X={window.X:F0}, Y={window.Y:F0}, " +
+                $"W={window.Width:F0}, H={window.Height:F0}");
 
             foreach (var element in window.Elements)
             {
                 description.AppendLine(
-                    $"[{element.ControlType}] " +
-                    $"{element.Name} | " +
-                    $"ID: {element.AutomationId} | " +
-                    $"PID: {element.ProcessId} | " +
+                    $"[{element.ControlType}] {element.Name} | " +
+                    $"ID: {element.AutomationId} | PID: {element.ProcessId} | " +
                     $"Координаты: {element.X:F0}, {element.Y:F0} | " +
                     $"Размер: {element.Width:F0}x{element.Height:F0} | " +
                     $"Активен: {element.IsEnabled} | " +
