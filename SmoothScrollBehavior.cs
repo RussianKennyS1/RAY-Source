@@ -69,10 +69,9 @@ internal static class SmoothScrollBehavior
 
         // Событие может проходить через несколько вложенных ScrollViewer.
         // Обрабатываем его только в самом внутреннем подходящем контейнере.
-        if (!ReferenceEquals(FindNearestScrollViewer(e.OriginalSource as DependencyObject), viewer))
-            return;
-
-        if (viewer.ScrollableHeight <= 0)
+        if (!ReferenceEquals(FindScrollableScrollViewer(
+                e.OriginalSource as DependencyObject,
+                e.Delta), viewer))
             return;
 
         double lines = SystemParameters.WheelScrollLines;
@@ -139,6 +138,32 @@ internal static class SmoothScrollBehavior
 
         // Не даём анимации колёсика спорить с движением мыши за ползунок.
         state.Timer?.Stop();
+    }
+
+
+    private static ScrollViewer? FindScrollableScrollViewer(
+        DependencyObject? element,
+        int wheelDelta)
+    {
+        while (element is not null)
+        {
+            if (element is ScrollViewer viewer && viewer.ScrollableHeight > 0)
+            {
+                bool canMove = wheelDelta > 0
+                    ? viewer.VerticalOffset > 0.5
+                    : viewer.VerticalOffset < viewer.ScrollableHeight - 0.5;
+
+                if (canMove)
+                    return viewer;
+            }
+
+            if (element is Visual or Visual3D)
+                element = VisualTreeHelper.GetParent(element);
+            else
+                element = LogicalTreeHelper.GetParent(element);
+        }
+
+        return null;
     }
 
     private static ScrollViewer? FindNearestScrollViewer(DependencyObject? element)
