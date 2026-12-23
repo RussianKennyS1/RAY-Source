@@ -40,6 +40,7 @@ public sealed class OcrResult
 public sealed class ScreenOcrService
 {
     private readonly string _dataPath;
+    private readonly Engine _engine;
 
     public ScreenOcrService()
     {
@@ -68,6 +69,11 @@ public sealed class ScreenOcrService
                 "Не найдены языковые модели OCR.\n\n" +
                 $"Ожидаются файлы:\n{russianModel}\n{englishModel}");
         }
+        // Reuse the native Tesseract engine instead of initializing it for every search.
+        _engine = new Engine(
+            _dataPath,
+            "rus+eng",
+            EngineMode.LstmOnly);
     }
 
     public async Task<OcrResult> RecognizeAsync(
@@ -92,16 +98,11 @@ public sealed class ScreenOcrService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        using var engine = new Engine(
-            _dataPath,
-            "rus+eng",
-            EngineMode.LstmOnly);
-
-        using var image = Image.LoadFromMemory(imageBytes);
+using var image = Image.LoadFromMemory(imageBytes);
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        using var page = engine.Process(
+        using var page = _engine.Process(
             image,
             PageSegMode.Auto);
 
