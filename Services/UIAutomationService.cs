@@ -333,6 +333,86 @@ public sealed class UIAutomationService
         catch (ArgumentException) { return null; }
     }
 
+    public UIWindowInfo? GetWindowWithElements(
+        long windowHandle,
+        IReadOnlyList<string> controlTypes)
+    {
+        if (windowHandle == 0)
+            return null;
+
+        try
+        {
+            AutomationElement window = AutomationElement.FromHandle(
+                new IntPtr(windowHandle));
+
+            if (!TryGetWindowInfo(window, GetForegroundWindow(), out var info))
+                return null;
+
+            if (!info.IsVisible || info.IsMinimized)
+                return info;
+
+            var conditions = controlTypes
+                .Select(GetControlType)
+                .Where(type => type != null)
+                .Select(type => (Condition)new PropertyCondition(
+                    AutomationElement.ControlTypeProperty,
+                    type!))
+                .ToArray();
+
+            if (conditions.Length == 0)
+            {
+                CollectElements(window, info.Elements, 0);
+                return info;
+            }
+
+            Condition filter = conditions.Length == 1
+                ? conditions[0]
+                : new OrCondition(conditions);
+
+            AutomationElementCollection matches = window.FindAll(
+                TreeScope.Descendants,
+                filter);
+
+            foreach (AutomationElement element in matches)
+            {
+                if (info.Elements.Count >= MaxElementsPerWindow)
+                    break;
+
+                if (TryCreateElementInfo(element, out var elementInfo))
+                    info.Elements.Add(elementInfo);
+            }
+
+            return info;
+        }
+        catch (ElementNotAvailableException) { return null; }
+        catch (InvalidOperationException) { return null; }
+        catch (COMException) { return null; }
+        catch (ArgumentException) { return null; }
+    }
+
+    private static System.Windows.Automation.ControlType? GetControlType(string name) =>
+        name.ToLowerInvariant() switch
+        {
+            "button" => System.Windows.Automation.ControlType.Button,
+            "edit" => System.Windows.Automation.ControlType.Edit,
+            "document" => System.Windows.Automation.ControlType.Document,
+            "list" => System.Windows.Automation.ControlType.List,
+            "listitem" => System.Windows.Automation.ControlType.ListItem,
+            "checkbox" => System.Windows.Automation.ControlType.CheckBox,
+            "radiobutton" => System.Windows.Automation.ControlType.RadioButton,
+            "togglebutton" => System.Windows.Automation.ControlType.Button,
+            "tab" => System.Windows.Automation.ControlType.Tab,
+            "tabitem" => System.Windows.Automation.ControlType.TabItem,
+            "hyperlink" => System.Windows.Automation.ControlType.Hyperlink,
+            "menu" => System.Windows.Automation.ControlType.Menu,
+            "menuitem" => System.Windows.Automation.ControlType.MenuItem,
+            "text" => System.Windows.Automation.ControlType.Text,
+            "combobox" => System.Windows.Automation.ControlType.ComboBox,
+            "slider" => System.Windows.Automation.ControlType.Slider,
+            "treeitem" => System.Windows.Automation.ControlType.TreeItem,
+            _ => null
+        };
+
     public string GetWindowsDescription()
     {
         var windows = GetOpenWindows();
