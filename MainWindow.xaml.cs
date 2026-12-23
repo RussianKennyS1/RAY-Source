@@ -1760,11 +1760,38 @@ public partial class MainWindow : Window
                 if (string.IsNullOrWhiteSpace(recognizedText))
                     continue;
 
+                // Корректируем всю законченную фразу, а не отдельные аудиофрагменты.
+                // При сбое LM Studio исходный результат Whisper не теряется.
+                string finalText = recognizedText;
+
+                try
+                {
+                    ActivityText.Text = "Уточняю русско-английскую транскрипцию...";
+                    AIStatusText.Text = "Qwen проверяет смешанную речь";
+
+                    finalText = await _transcriptCorrectionService.CorrectAsync(
+                        _selectedModel,
+                        recognizedText,
+                        token);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    ActivityText.Text = "Использую исходное распознавание Whisper";
+                    AIStatusText.Text = "Корректор недоступен: " + ex.Message;
+                }
+
+                if (string.IsNullOrWhiteSpace(finalText))
+                    finalText = recognizedText;
+
                 ActivityText.Text = "Отправляю запрос...";
                 AIStatusText.Text = "R.A.Y. обрабатывает речь";
 
                 await SendMessageAsync(
-                    recognizedText,
+                    finalText,
                     speakResponse: true,
                     cancellationToken: token);
 
