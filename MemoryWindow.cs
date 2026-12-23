@@ -107,7 +107,7 @@ public sealed class MemoryWindow : Window
 
         var windowTitle = new TextBlock
         {
-            Text = "R.A.Y.  /  MEMORY",
+            Text = "R.A.Y.  |  ПАМЯТЬ",
             Foreground = MutedBrush,
             FontSize = 11,
             FontWeight = FontWeights.SemiBold,
