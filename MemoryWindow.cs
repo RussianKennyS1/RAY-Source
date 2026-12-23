@@ -211,7 +211,8 @@ public sealed class MemoryWindow : Window
             Margin = new Thickness(0, 0, 0, 15),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemContainerStyle = CreateMemoryItemStyle()
         };
 
         ScrollViewer.SetCanContentScroll(_memoryList, true);
@@ -549,6 +550,43 @@ public sealed class MemoryWindow : Window
         panel.AppendChild(description);
         template.VisualTree = panel;
         return template;
+    }
+
+    private static Style CreateMemoryItemStyle()
+    {
+        var style = new Style(typeof(ListBoxItem));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(Control.MarginProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        style.Setters.Add(new Setter(Control.FocusVisualStyleProperty, null));
+
+        var template = new ControlTemplate(typeof(ListBoxItem));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.Name = "ItemBorder";
+        border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        border.SetValue(Border.BorderBrushProperty, Brushes.Transparent);
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
+        border.SetValue(Border.PaddingProperty, new Thickness(3));
+
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
+        border.AppendChild(content);
+        template.VisualTree = border;
+
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, Brush("#242424"), "ItemBorder"));
+        template.Triggers.Add(hover);
+
+        var selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
+        selected.Setters.Add(new Setter(Border.BackgroundProperty, Brush("#303030"), "ItemBorder"));
+        selected.Setters.Add(new Setter(Border.BorderBrushProperty, Brush("#484848"), "ItemBorder"));
+        template.Triggers.Add(selected);
+
+        style.Setters.Add(new Setter(Control.TemplateProperty, template));
+        return style;
     }
 
     private static DataTemplate CreateMemoryTemplate()
