@@ -115,20 +115,26 @@ public sealed class UIElementFinderService
         if (parsed.TargetTerms.Count == 0)
             return empty;
 
-        var windows = _automationService.GetOpenWindows()
+        // Сначала перечисляем только верхнеуровневые окна без обхода UI-деревьев.
+        // Полное дерево сканируем исключительно у окон, подходящих под запрос.
+        var candidateWindows = _automationService.GetOpenWindows(collectElements: false)
             .Where(window =>
-                !window.Title.Contains(
-                    "R.A.Y.",
-                    StringComparison.OrdinalIgnoreCase) &&
-                !window.Title.Contains(
-                    "Remote Assistant for You",
-                    StringComparison.OrdinalIgnoreCase))
+                !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
+                !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
+            .Where(window => ApplicationMatches(
+                Normalize(window.Title),
+                window.ProcessId,
+                parsed.Application))
             .ToList();
 
         var results = new List<UIElementSearchResult>();
 
-        foreach (var window in windows)
+        foreach (var candidate in candidateWindows)
         {
+            var window = _automationService.GetWindowWithElements(candidate.WindowHandle);
+            if (window == null)
+                continue;
+
             string windowTitle = Normalize(window.Title);
 
             if (!ApplicationMatches(
@@ -211,7 +217,7 @@ public sealed class UIElementFinderService
         if (parsed.Application == null)
             return new List<UIWindowInfo>();
 
-        return _automationService.GetOpenWindows()
+        return _automationService.GetOpenWindows(collectElements: false)
             .Where(window =>
                 !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
                 !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
@@ -228,7 +234,7 @@ public sealed class UIElementFinderService
         if (parsed.Application == null)
             return string.Empty;
 
-        var windows = _automationService.GetOpenWindows()
+        var windows = _automationService.GetOpenWindows(collectElements: false)
             .Where(window =>
                 !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
                 !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
