@@ -181,13 +181,14 @@ public sealed class UIActionService
         if (string.IsNullOrWhiteSpace(value))
             return string.Empty;
 
+        char[] normalized = value.ToLowerInvariant()
+            .Select(ch => char.IsLetterOrDigit(ch) ? ch : ' ')
+            .ToArray();
+
         return string.Join(" ",
-            value.ToLowerInvariant()
-                .Select(ch => char.IsLetterOrDigit(ch) ? ch : ' ')
-                .ToArray()
-                .ToString()
-                ?.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            ?? Array.Empty<string>());
+            new string(normalized).Split(
+                ' ',
+                StringSplitOptions.RemoveEmptyEntries));
     }
 
     // ---------------------------------------------------------
