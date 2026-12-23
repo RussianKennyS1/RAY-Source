@@ -41,6 +41,14 @@ public sealed class VoiceInputService : IDisposable
     // Samples are clamped to avoid exceeding the valid PCM range.
     private const float InputGain = 2.0f;
 
+    // Нейтральный контекст для смешанной русско-английской диктовки.
+    // Не содержит имён папок, пользователей или фиксированных словарей.
+    private const string TranscriptionPrompt =
+        "Речь может содержать русские и английские слова в одной фразе. " +
+        "Английские имена пользователей, названия папок, файлов, приложений " +
+        "и технические идентификаторы сохраняй латиницей. " +
+        "Не переводи английские слова на русский и не заменяй их похожими русскими словами.";
+
     private readonly ConcurrentQueue<float[]> _audioQueue = new();
     // Полная копия аудиопотока нужна для финального распознавания одной фразой.
     private readonly ConcurrentQueue<float[]> _completeRecordingAudio = new();
@@ -240,6 +248,8 @@ public sealed class VoiceInputService : IDisposable
             // распознавать незнакомые имена и названия по самому аудио.
             _processor = _factory.CreateBuilder()
                 .WithLanguage("auto")
+                .WithPrompt(TranscriptionPrompt)
+                .WithCarryInitialPrompt(true)
                 .Build();
 
             StatusChanged?.Invoke(
@@ -889,6 +899,8 @@ public sealed class VoiceInputService : IDisposable
         // чтобы контекст предыдущих фрагментов не влиял на итоговую фразу.
         using var finalProcessor = _factory!.CreateBuilder()
             .WithLanguage("auto")
+            .WithPrompt(TranscriptionPrompt)
+            .WithCarryInitialPrompt(true)
             .Build();
 
         await foreach (var result in finalProcessor.ProcessAsync(wavStream))
