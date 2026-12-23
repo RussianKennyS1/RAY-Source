@@ -20,6 +20,8 @@ public sealed class MemoryWindow : Window
     private readonly ListBox _memoryList;
     private readonly ComboBox _categoryBox;
     private readonly TextBox _contentBox;
+    private readonly WrapPanel _categoryFilterPanel;
+    private string _selectedCategoryFilter = string.Empty;
 
     private static readonly Brush BackgroundBrush = Brush("#090909");
     private static readonly Brush PanelBrush = Brush("#191919");
@@ -181,16 +183,23 @@ public sealed class MemoryWindow : Window
         };
 
         center.RowDefinitions.Add(
-            new RowDefinition
-            {
-                Height = new GridLength(1, GridUnitType.Star)
-            });
+            new RowDefinition { Height = GridLength.Auto });
 
         center.RowDefinitions.Add(
-            new RowDefinition
-            {
-                Height = GridLength.Auto
-            });
+            new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        center.RowDefinitions.Add(
+            new RowDefinition { Height = GridLength.Auto });
+
+        // Панель переключения категорий
+        _categoryFilterPanel = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        RefreshCategoryFilterButtons();
+        Grid.SetRow(_categoryFilterPanel, 0);
+        center.Children.Add(_categoryFilterPanel);
 
         // Список записей памяти
         _memoryList = new ListBox
@@ -217,8 +226,8 @@ public sealed class MemoryWindow : Window
 
         _memoryList.ItemTemplate = CreateMemoryTemplate();
 
-        // ВАЖНО: список находится в первой строке!
-        Grid.SetRow(_memoryList, 0);
+        // Список находится под панелью категорий.
+        Grid.SetRow(_memoryList, 1);
         center.Children.Add(_memoryList);
 
         // Редактор
@@ -486,8 +495,8 @@ public sealed class MemoryWindow : Window
 
         editor.Child = editorPanel;
 
-        // ВАЖНО: редактор находится во второй строке!
-        Grid.SetRow(editor, 1);
+        // Редактор находится под списком.
+        Grid.SetRow(editor, 2);
         center.Children.Add(editor);
 
         Grid.SetRow(center, 2);
@@ -706,11 +715,55 @@ public sealed class MemoryWindow : Window
         return brush;
     }
 
+    private void RefreshCategoryFilterButtons()
+    {
+        _categoryFilterPanel.Children.Clear();
+
+        var categories = new[]
+        {
+            (Value: "", Label: "Все"),
+            (Value: "General", Label: "Общее"),
+            (Value: "Preferences", Label: "Предпочтения"),
+            (Value: "Projects", Label: "Проекты"),
+            (Value: "Work", Label: "Работа"),
+            (Value: "Technology", Label: "Технологии"),
+            (Value: "Other", Label: "Другое")
+        };
+
+        foreach (var category in categories)
+        {
+            bool isSelected = _selectedCategoryFilter == category.Value;
+            var button = CreateButton(category.Label, isSelected);
+            button.Padding = new Thickness(13, 7, 13, 7);
+            button.Margin = new Thickness(0, 0, 7, 7);
+            button.FontSize = 11;
+            button.FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal;
+            button.Foreground = isSelected ? Brush("#FFFFFF") : MutedBrush;
+            button.Background = isSelected ? Brush("#3A3A3A") : InputBrush;
+            button.Click += (_, _) =>
+            {
+                _selectedCategoryFilter = category.Value;
+                RefreshCategoryFilterButtons();
+                RefreshMemoryList();
+            };
+
+            _categoryFilterPanel.Children.Add(button);
+        }
+    }
+
     private void RefreshMemoryList()
     {
         _memoryList.ItemsSource = null;
 
-        _memoryList.ItemsSource = _chatService.Memories
+        var memories = _chatService.Memories.AsEnumerable();
+
+        if (!string.IsNullOrEmpty(_selectedCategoryFilter))
+        {
+            memories = memories.Where(m =>
+                string.Equals(m.Category, _selectedCategoryFilter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        _memoryList.ItemsSource = memories
             .OrderByDescending(m => m.UpdatedAt)
             .ToList();
     }
