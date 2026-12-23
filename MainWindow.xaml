@@ -796,8 +796,8 @@
 
                         <Grid x:Name="AudioVisualizerGrid"
                               Grid.Column="3"
-                              Height="38"
-                              MinWidth="120"
+                              Height="48"
+                              MinWidth="180"
                               HorizontalAlignment="Stretch"
                               VerticalAlignment="Center"
                               ClipToBounds="True"
@@ -989,14 +989,42 @@
     Click="TestUIAutomationButton_Click"/>
                             <Button x:Name="CaptureScreenButton"
                                     Content="▣   Сделать снимок"
-                                    Height="36"
-                                    Background="#E5E5E5"
-                                    Foreground="#111111"
-                                    BorderThickness="0"
+                                    Height="38"
+                                    Background="#242424"
+                                    Foreground="#E8E8E8"
+                                    BorderBrush="#3A3A3A"
+                                    BorderThickness="1"
                                     FontWeight="SemiBold"
                                     FontSize="11"
                                     Cursor="Hand"
-                                    Click="CaptureScreenButton_Click"/>
+                                    Padding="12,0"
+                                    Click="CaptureScreenButton_Click">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="CaptureBorder"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="9"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="CaptureBorder" Property="Background" Value="#303030"/>
+                                                <Setter TargetName="CaptureBorder" Property="BorderBrush" Value="#555555"/>
+                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                            </Trigger>
+                                            <Trigger Property="IsPressed" Value="True">
+                                                <Setter TargetName="CaptureBorder" Property="Background" Value="#3A3A3A"/>
+                                            </Trigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Opacity" Value="0.4"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
 
                             <TextBlock x:Name="ScreenCaptureStatusText"
                                        Text="Ожидание"
