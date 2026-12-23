@@ -63,6 +63,19 @@ public sealed class VoiceInputService : IDisposable
     public event Action<string>? StatusChanged;
     public event Action<float>? AudioLevelUpdated;
 
+    public int SelectedDeviceNumber { get; set; } = -1;
+
+    public static List<(int Id, string Name)> GetAvailableInputDevices()
+    {
+        var devices = new List<(int Id, string Name)>();
+        for (int i = 0; i < WaveIn.DeviceCount; i++)
+        {
+            var capabilities = WaveIn.GetCapabilities(i);
+            devices.Add((i, capabilities.ProductName));
+        }
+        return devices;
+    }
+
     public TimeSpan LastCaptureDuration { get; private set; }
 
     public TimeSpan LastRecognitionDuration { get; private set; }
@@ -113,7 +126,7 @@ public sealed class VoiceInputService : IDisposable
 
         var waveIn = new WaveIn
         {
-            DeviceNumber = 0,
+            DeviceNumber = SelectedDeviceNumber >= 0 ? SelectedDeviceNumber : 0,
             WaveFormat = new WaveFormat(SampleRate, 16, 1),
             BufferMilliseconds = BufferMilliseconds,
             NumberOfBuffers = 3
@@ -529,7 +542,7 @@ public sealed class VoiceInputService : IDisposable
 
         var waveIn = new WaveIn
         {
-            DeviceNumber = 0,
+            DeviceNumber = SelectedDeviceNumber >= 0 ? SelectedDeviceNumber : 0,
             WaveFormat = new WaveFormat(SampleRate, 16, 1),
             BufferMilliseconds = BufferMilliseconds,
             NumberOfBuffers = 3
