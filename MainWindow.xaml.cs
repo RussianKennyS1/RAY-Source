@@ -2738,7 +2738,7 @@ public partial class MainWindow : Window
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
         hover.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(48, 48, 48)), "MenuItemBorder"));
         template.Triggers.Add(hover);
-        var pressed = new Trigger { Property = MenuItem.IsPressedProperty, Value = true };
+        var pressed = new Trigger { Property = MenuItem.IsHighlightedProperty, Value = true };
         pressed.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(62, 62, 62)), "MenuItemBorder"));
         template.Triggers.Add(pressed);
         return template;
@@ -2865,7 +2865,12 @@ public partial class MainWindow : Window
             topRow.Children.Add(remove);
 
             content.Children.Add(topRow);
-            content.Children.Add(CreateAttachmentPreview(path));
+
+            string extension = Path.GetExtension(path).ToLowerInvariant();
+            if (extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp" or
+                ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm")
+                content.Children.Add(CreateAttachmentPreview(path));
+
             chip.Child = content;
             AttachmentPanel.Children.Add(chip);
         }
