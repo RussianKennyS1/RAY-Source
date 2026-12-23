@@ -235,6 +235,55 @@ public sealed class UIActionService
     }
 
     // ---------------------------------------------------------
+    // ДЕЙСТВИЯ ПО OCR-КООРДИНАТАМ
+    // ---------------------------------------------------------
+
+    public Task<string> HoverAtAsync(
+        int x,
+        int y,
+        string recognizedText,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            _mouse.MoveTo(x, y);
+            return Task.FromResult(
+                $"Курсор наведён на область с распознанным текстом «{recognizedText}» " +
+                $"по координатам {x}, {y}.");
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult($"Не удалось навести курсор на OCR-область: {ex.Message}");
+        }
+    }
+
+    public Task<string> ClickAtAsync(
+        int x,
+        int y,
+        string recognizedText,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            _mouse.MoveTo(x, y);
+            cancellationToken.ThrowIfCancellationRequested();
+            _mouse.Click(MouseButton.Left);
+
+            return Task.FromResult(
+                $"Щелчок мышью отправлен по OCR-области «{recognizedText}» " +
+                $"в координатах {x}, {y}. Фактическое действие приложения ещё нужно проверить.");
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult($"Не удалось нажать OCR-область: {ex.Message}");
+        }
+    }
+
+    // ---------------------------------------------------------
     // ПОВТОРНЫЙ ПОИСК ЭЛЕМЕНТА
     // ---------------------------------------------------------
 
