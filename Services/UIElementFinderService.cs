@@ -13,6 +13,7 @@ public sealed class UIElementSearchResult
     public int ProcessId { get; init; }
     public UIElementInfo Element { get; init; } = null!;
     public int Score { get; init; }
+    public string WindowState { get; init; } = "неизвестно";
 }
 
 public sealed class UIElementFinderService
@@ -189,6 +190,7 @@ public sealed class UIElementFinderService
                 {
                     WindowTitle = window.Title,
                     ProcessId = window.ProcessId,
+                    WindowState = window.StateDescription,
                     Element = element,
                     Score = score
                 });
@@ -199,6 +201,40 @@ public sealed class UIElementFinderService
             .OrderByDescending(result => result.Score)
             .Take(maxResults)
             .ToList();
+    }
+
+    public string DescribeWindowAvailability(string query)
+    {
+        var parsed = ParseQuery(query);
+        if (parsed.Application == null)
+            return string.Empty;
+
+        var windows = _automationService.GetOpenWindows()
+            .Where(window =>
+                !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
+                !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
+            .Where(window => ApplicationMatches(
+                Normalize(window.Title),
+                window.ProcessId,
+                parsed.Application))
+            .ToList();
+
+        if (windows.Count == 0)
+            return $"Приложение «{parsed.Application}» сейчас не обнаружено среди открытых окон.";
+
+        var output = new StringBuilder();
+        output.AppendLine($"СОСТОЯНИЕ ПРИЛОЖЕНИЯ: {parsed.Application}");
+        foreach (var window in windows)
+        {
+            output.AppendLine($"Окно: {window.Title}");
+            output.AppendLine($"Состояние: {window.StateDescription}");
+            output.AppendLine($"PID: {window.ProcessId}");
+        }
+
+        if (windows.All(window => window.IsMinimized || !window.IsVisible))
+            output.AppendLine("Окно не отображается на рабочем столе. Разверни его, чтобы R.A.Y. смог просканировать элементы.");
+
+        return output.ToString();
     }
 
     public string FormatResults(
@@ -234,6 +270,7 @@ public sealed class UIElementFinderService
             output.AppendLine($"===== РЕЗУЛЬТАТ {i + 1} =====");
             output.AppendLine($"Окно: {result.WindowTitle}");
             output.AppendLine($"PID окна: {result.ProcessId}");
+            output.AppendLine($"Состояние окна: {result.WindowState}");
             output.AppendLine($"PID элемента: {element.ProcessId}");
             output.AppendLine($"Название: {element.Name}");
             output.AppendLine($"Тип: {element.ControlType}");
@@ -312,6 +349,26 @@ public sealed class UIElementFinderService
             parsed.Application = "edge";
             words.Remove("edge");
         }
+        else if (words.Contains("opera"))
+        {
+            parsed.Application = "opera";
+            words.Remove("opera");
+        }
+        else if (words.Any(w => w.StartsWith("блокнот")) || words.Contains("notepad"))
+        {
+            parsed.Application = "notepad";
+            words.RemoveAll(w => w.StartsWith("блокнот") || w == "notepad");
+        }
+        else if (words.Contains("nox"))
+        {
+            parsed.Application = "nox";
+            words.Remove("nox");
+        }
+        else if (words.Contains("gmail"))
+        {
+            parsed.Application = "gmail";
+            words.Remove("gmail");
+        }
 
         foreach (string word in words)
         {
@@ -388,6 +445,23 @@ public sealed class UIElementFinderService
             "edge" =>
                 processName == "msedge" ||
                 windowTitle.Contains("edge"),
+
+            "opera" =>
+                processName.Contains("opera") ||
+                windowTitle.Contains("opera"),
+
+            "notepad" =>
+                processName == "notepad" ||
+                processName == "notepad++" ||
+                windowTitle.Contains("блокнот") ||
+                windowTitle.Contains("notepad"),
+
+            "nox" =>
+                processName.Contains("nox") ||
+                windowTitle.Contains("nox"),
+
+            "gmail" =>
+                windowTitle.Contains("gmail"),
 
             _ => false
         };
