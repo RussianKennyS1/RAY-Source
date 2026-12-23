@@ -524,6 +524,29 @@ public static class RayDialog
             Control.BorderThicknessProperty,
             new Thickness(1)));
 
+        var template = new ControlTemplate(typeof(TextBox));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+        border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+        border.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+
+        var contentHost = new FrameworkElementFactory(typeof(ScrollViewer));
+        contentHost.Name = "PART_ContentHost";
+        border.AppendChild(contentHost);
+        template.VisualTree = border;
+
+        style.Setters.Add(new Setter(Control.TemplateProperty, template));
+
         return style;
     }
 
