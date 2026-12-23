@@ -131,7 +131,8 @@ public sealed class VisualElementFinderService
                 model,
                 prompt,
                 image,
-                cancellationToken);
+                cancellationToken,
+                maxTokens: 450);
 
             var parsed = ParseResponse(response);
             if (parsed == null || parsed.Confidence < 0.65)
