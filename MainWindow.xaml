@@ -351,13 +351,15 @@
         </Grid.RowDefinitions>
 
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="245"/>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="285"/>
+            <ColumnDefinition Width="245" MinWidth="185"/>
+            <ColumnDefinition Width="5"/>
+            <ColumnDefinition Width="*" MinWidth="420"/>
+            <ColumnDefinition Width="5"/>
+            <ColumnDefinition Width="285" MinWidth="210"/>
         </Grid.ColumnDefinitions>
 
         <!-- CUSTOM TITLE BAR -->
-        <Grid Grid.Row="0" Grid.ColumnSpan="3" Background="#090909" Height="38">
+        <Grid Grid.Row="0" Grid.ColumnSpan="5" Background="#090909" Height="38">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -602,8 +604,18 @@
             </Grid>
         </Border>
 
+        <GridSplitter Grid.Row="1" Grid.Column="1"
+                      Width="5"
+                      HorizontalAlignment="Stretch"
+                      VerticalAlignment="Stretch"
+                      Background="#090909"
+                      ShowsPreview="False"
+                      ResizeDirection="Columns"
+                      ResizeBehavior="PreviousAndNext"
+                      Cursor="SizeWE"/>
+
         <!-- CENTER -->
-        <Grid Grid.Row="1" Grid.Column="1" Margin="24,20,24,20">
+        <Grid Grid.Row="1" Grid.Column="2" Margin="24,20,24,20">
             <Grid.RowDefinitions>
                 <RowDefinition Height="65"/>
                 <RowDefinition Height="*"/>
@@ -850,9 +862,19 @@
             </Border>
         </Grid>
 
+        <GridSplitter Grid.Row="1" Grid.Column="3"
+                      Width="5"
+                      HorizontalAlignment="Stretch"
+                      VerticalAlignment="Stretch"
+                      Background="#090909"
+                      ShowsPreview="False"
+                      ResizeDirection="Columns"
+                      ResizeBehavior="PreviousAndNext"
+                      Cursor="SizeWE"/>
+
         <!-- RIGHT SIDEBAR -->
         <Border Grid.Row="1"
-                Grid.Column="2"
+                Grid.Column="4"
                 Background="#101010"
                 BorderBrush="#292929"
                 BorderThickness="1,0,0,0">
