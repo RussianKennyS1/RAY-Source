@@ -225,7 +225,7 @@
 
                                     <ScrollViewer
                                         MaxHeight="{TemplateBinding MaxDropDownHeight}"
-                                        CanContentScroll="True"
+                                        CanContentScroll="False"
                                         SnapsToDevicePixels="True">
 
                                         <ItemsPresenter
@@ -763,8 +763,8 @@
 
                     <ScrollViewer x:Name="AttachmentScroller"
                                   Grid.Row="0"
-                                  Height="82"
-                                  Margin="2,0,2,7"
+                                  Height="58"
+                                  Margin="2,0,2,5"
                                   HorizontalScrollBarVisibility="Auto"
                                   VerticalScrollBarVisibility="Disabled"
                                   Visibility="Collapsed"
