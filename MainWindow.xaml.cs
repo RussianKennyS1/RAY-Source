@@ -355,9 +355,10 @@ public partial class MainWindow : Window
             Content = "Сохранить",
             Width = 112,
             Height = 36,
-            Background = new SolidColorBrush(Color.FromRgb(229, 229, 229)),
-            Foreground = new SolidColorBrush(Color.FromRgb(18, 18, 18)),
-            BorderThickness = new Thickness(0),
+            Background = panelBrush,
+            Foreground = bright,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
             FontWeight = FontWeights.SemiBold,
             Cursor = Cursors.Hand
         };
