@@ -30,8 +30,12 @@ public sealed class UICommandRouter
         @"^\s*(?:переключи|измени\s+состояние)\s+(.+?)\s*[.!?]*\s*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static readonly Regex CloseTabPattern = new(
+        @"^\s*(?:закрой|закрыть|close)\s+(вкладк\w*\s+.+?)\s*[.!?]*\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     private static readonly Regex ClickPattern = new(
-        @"^\s*(?:нажми|кликни|щелкни|закрой|закрыть|close)\s+(?:на\s+)?(.+?)\s*[.!?]*\s*$",
+        @"^\s*(?:нажми|кликни|щелкни)\s+(?:на\s+)?(.+?)\s*[.!?]*\s*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly Regex FindPattern = new(
@@ -72,6 +76,15 @@ public sealed class UICommandRouter
         {
             command = new UIActionCommand(
                 UIActionType.Toggle,
+                target);
+
+            return true;
+        }
+
+        if (TryMatch(CloseTabPattern, text, out target))
+        {
+            command = new UIActionCommand(
+                UIActionType.Click,
                 target);
 
             return true;
