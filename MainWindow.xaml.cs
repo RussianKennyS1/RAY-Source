@@ -253,21 +253,42 @@ public partial class MainWindow : Window
 
             if (results == null || results.Count == 0)
             {
-                if (_uiElementFinderService.HasApplicationTarget(command.Target))
+                bool hasApplicationTarget =
+                    _uiElementFinderService.HasApplicationTarget(command.Target);
+
+                List<UIWindowInfo>? scopedWindows = null;
+
+                if (hasApplicationTarget)
                 {
-                    string availability = await Task.Run(
-                        () => _uiElementFinderService.DescribeWindowAvailability(command.Target),
+                    var matchingWindows = await Task.Run(
+                        () => _uiElementFinderService.FindApplicationWindows(command.Target),
                         cancellationToken);
 
-                    responseMessage.Text = !string.IsNullOrWhiteSpace(availability)
-                        ? availability + "\n\nЭлемент интерфейса не найден через UI Automation. " +
-                          "OCR не запускался, чтобы не искать похожий текст в другом приложении."
-                        : "Указанное приложение не обнаружено среди открытых окон.";
+                    if (matchingWindows.Count == 0)
+                    {
+                        responseMessage.Text =
+                            $"Приложение из запроса «{command.Target}» не обнаружено среди открытых окон.";
+                        ActivityText.Text = "Приложение не найдено";
+                        AIStatusText.Text = "R.A.Y. Window Detection";
+                    }
+                    else
+                    {
+                        scopedWindows = matchingWindows
+                            .Where(window => window.IsVisible && !window.IsMinimized)
+                            .ToList();
 
-                    ActivityText.Text = "Элемент не найден";
-                    AIStatusText.Text = "Проверено состояние окна";
+                        if (scopedWindows.Count == 0)
+                        {
+                            responseMessage.Text =
+                                _uiElementFinderService.DescribeWindowAvailability(command.Target) +
+                                "\nOCR не запускался: свёрнутое окно нельзя надёжно просканировать.";
+                            ActivityText.Text = "Окно свёрнуто";
+                            AIStatusText.Text = "R.A.Y. Window Detection";
+                        }
+                    }
                 }
-                else
+
+                if (!hasApplicationTarget || scopedWindows is { Count: > 0 })
                 {
                     ActivityText.Text = "Резервный поиск OCR...";
                     AIStatusText.Text = "R.A.Y. Vision / OCR";
@@ -275,12 +296,16 @@ public partial class MainWindow : Window
                     var ocrResults = await _ocrElementFinderService.FindAsync(
                         command.Target,
                         10,
-                        cancellationToken);
+                        cancellationToken,
+                        hasApplicationTarget ? scopedWindows : null);
 
                     if (ocrResults.Count == 0)
                     {
                         responseMessage.Text =
-                            "UI Automation не нашёл элемент, и OCR не обнаружил подходящий текст на экранах.";
+                            "UI Automation не нашёл элемент, и OCR не обнаружил подходящий текст " +
+                            (hasApplicationTarget
+                                ? "в указанном окне приложения."
+                                : "на экранах.");
                         ActivityText.Text = "Элемент не найден";
                         AIStatusText.Text = "UI Automation + OCR";
                     }
@@ -313,7 +338,7 @@ public partial class MainWindow : Window
                                 bool confirmed = RayDialog.Confirm(
                                     this,
                                     "Подтверждение нажатия OCR",
-                                    $"UI Automation не нашёл кнопку. OCR распознал текст:\n\n" +
+                                    $"UI Automation не нашёл элемент. OCR распознал текст:\n\n" +
                                     $"«{target.Text}»\nКоординаты: {target.CenterX}, {target.CenterY}\n" +
                                     $"Уверенность OCR: {target.Confidence:F0}%\n\n" +
                                     "Нажать мышью по центру этой области?",
@@ -332,7 +357,7 @@ public partial class MainWindow : Window
                             case UIActionType.Toggle:
                                 actionResult =
                                     "Переключение по OCR пока не поддерживается: " +
-                                    "OCR распознаёт текст, но не определяет надёжно состояние переключателя.";
+                                    "распознавание текста не определяет надёжно состояние переключателя.";
                                 break;
 
                             default:
