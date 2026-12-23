@@ -28,11 +28,11 @@ public sealed class VoiceInputService : IDisposable
     private const int SampleRate = 16000;
     private const int BufferMilliseconds = 100;
 
-    // Пять секунд аудио на один запрос.
-    private const int ChunkSeconds = 8;
+    // Короткие фрагменты дают обновление текста примерно каждые две секунды.
+    private const int ChunkSeconds = 3;
 
-    // Одна секунда перекрытия между фрагментами.
-    private const int OverlapSeconds = 2;
+    // Перекрытие помогает Whisper не терять слова на границах фрагментов.
+    private const int OverlapSeconds = 1;
 
     private const float MinimumAudioLevel = 0.006f;
 
@@ -57,6 +57,7 @@ public sealed class VoiceInputService : IDisposable
 
     public event Action<string>? TextUpdated;
     public event Action<string>? StatusChanged;
+    public event Action<float>? AudioLevelUpdated;
 
     public TimeSpan LastCaptureDuration { get; private set; }
 
@@ -253,6 +254,13 @@ public sealed class VoiceInputService : IDisposable
 
             samples[i] = sample / 32768f;
         }
+
+        float sum = 0f;
+        foreach (float sample in samples)
+            sum += sample * sample;
+
+        float rms = MathF.Sqrt(sum / samples.Length);
+        AudioLevelUpdated?.Invoke(Math.Clamp(rms * 8f, 0f, 1f));
 
         _audioQueue.Enqueue(samples);
     }
