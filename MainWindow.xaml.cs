@@ -327,18 +327,10 @@ public partial class MainWindow : Window
         var heading = new StackPanel();
         heading.Children.Add(new TextBlock
         {
-            Text = "НАСТРОЙКИ",
-            Foreground = muted,
-            FontSize = 10,
-            FontWeight = FontWeights.Bold
-        });
-        heading.Children.Add(new TextBlock
-        {
             Text = "Аудиоустройства",
             Foreground = bright,
             FontSize = 19,
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 5, 0, 0)
+            FontWeight = FontWeights.SemiBold
         });
         heading.Children.Add(new TextBlock
         {
@@ -393,7 +385,7 @@ public partial class MainWindow : Window
             Height = 36,
             Margin = new Thickness(0, 0, 8, 0),
             Background = panelBrush,
-            Foreground = bright,
+            Foreground = new SolidColorBrush(Color.FromRgb(225, 115, 115)),
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
@@ -3024,7 +3016,8 @@ public partial class MainWindow : Window
             DockPanel.SetDock(clearButton, Dock.Left);
             footer.Children.Add(clearButton);
 
-            var closeButton = MakeButton("Готово", true);
+            var closeButton = MakeButton("Готово");
+            closeButton.Foreground = Brushes.White;
             closeButton.Click += (_, _) => manager.Close();
             DockPanel.SetDock(closeButton, Dock.Right);
             footer.Children.Add(closeButton);
