@@ -154,8 +154,6 @@ public sealed class VoiceInputService : IDisposable
 
         try
         {
-            _processingTask = Task.Run(ProcessAudioLoopAsync);
-
             waveIn.StartRecording();
             _ordinaryCaptureTimer = Stopwatch.StartNew();
 
@@ -228,7 +226,7 @@ public sealed class VoiceInputService : IDisposable
 
     private void InitializeWhisper()
     {
-        if (_processor is not null)
+        if (_factory is not null)
             return;
 
         StatusChanged?.Invoke(
@@ -243,14 +241,6 @@ public sealed class VoiceInputService : IDisposable
 
             StatusChanged?.Invoke(
                 $"Whisper Runtime: {runtime}");
-            // Автоопределение языка помогает смешанной русско-английской речи.
-            // Не задаём фиксированный словарь или initial prompt: модель должна
-            // распознавать незнакомые имена и названия по самому аудио.
-            _processor = _factory.CreateBuilder()
-                .WithLanguage("auto")
-                .WithPrompt(TranscriptionPrompt)
-                .WithCarryInitialPrompt(true)
-                .Build();
 
             StatusChanged?.Invoke(
                 "Whisper Large-v3-Turbo успешно загружена.");
@@ -299,7 +289,6 @@ public sealed class VoiceInputService : IDisposable
         float rms = MathF.Sqrt(sum / samples.Length);
         AudioLevelUpdated?.Invoke(Math.Clamp(rms * 8f, 0f, 1f));
 
-        _audioQueue.Enqueue(samples);
         _completeRecordingAudio.Enqueue(samples);
     }
 
@@ -721,8 +710,16 @@ public sealed class VoiceInputService : IDisposable
             var whisperTimer = Stopwatch.StartNew();
             var textBuilder = new StringBuilder();
 
-            await foreach (var result in _processor!.ProcessAsync(wavStream))
+            using var finalProcessor = _factory!.CreateBuilder()
+                .WithLanguage("auto")
+                .WithPrompt(TranscriptionPrompt)
+                .WithCarryInitialPrompt(true)
+                .Build();
+
+            await foreach (var result in finalProcessor.ProcessAsync(wavStream))
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 string text = result.Text.Trim();
 
                 if (string.IsNullOrWhiteSpace(text))
@@ -847,7 +844,7 @@ public sealed class VoiceInputService : IDisposable
     private async Task<string> RecognizeCompleteRecordingAsync(
         CancellationToken cancellationToken)
     {
-        if (_processor is null)
+        if (_factory is null)
             return _committedText.Trim();
 
         var frames = new List<float[]>();
