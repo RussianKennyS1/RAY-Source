@@ -447,16 +447,6 @@ public partial class MainWindow : Window
             Height = 34,
             Padding = new Thickness(10, 4, 8, 4),
             FontSize = 11,
-            ItemContainerStyle = new Style(typeof(ComboBoxItem))
-            {
-                Setters =
-                {
-                    new Setter(Control.ForegroundProperty, new SolidColorBrush(Color.FromRgb(235, 235, 235))),
-                    new Setter(Control.BackgroundProperty, Brushes.Transparent),
-                    new Setter(Control.PaddingProperty, new Thickness(10, 8, 10, 8)),
-                    new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch)
-                }
-            },
             Background = new SolidColorBrush(Color.FromRgb(32, 32, 32)),
             Foreground = new SolidColorBrush(Color.FromRgb(240, 240, 240)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(59, 59, 59)),
