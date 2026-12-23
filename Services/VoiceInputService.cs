@@ -57,6 +57,10 @@ public sealed class VoiceInputService : IDisposable
     public event Action<string>? TextUpdated;
     public event Action<string>? StatusChanged;
 
+    public TimeSpan LastCaptureDuration { get; private set; }
+
+    public TimeSpan LastRecognitionDuration { get; private set; }
+
     public bool IsRecording =>
         _waveIn is not null && !_isStopping;
 
@@ -475,6 +479,8 @@ public sealed class VoiceInputService : IDisposable
         await EnsureModelAsync(cancellationToken);
         InitializeWhisper();
 
+        var captureTimer = Stopwatch.StartNew();
+
         var capturedAudio = new System.Collections.Generic.List<float>();
         var preRoll = new ConcurrentQueue<float[]>();
 
@@ -618,6 +624,9 @@ public sealed class VoiceInputService : IDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
 
+            captureTimer.Stop();
+            LastCaptureDuration = captureTimer.Elapsed;
+
             waveIn.StopRecording();
 
             await recordingStopped.Task.WaitAsync(
@@ -645,6 +654,7 @@ public sealed class VoiceInputService : IDisposable
 
             using var wavStream = CreateWavStream(audio);
 
+            var whisperTimer = Stopwatch.StartNew();
             var textBuilder = new StringBuilder();
 
             await foreach (var result in _processor!.ProcessAsync(wavStream))
@@ -659,6 +669,9 @@ public sealed class VoiceInputService : IDisposable
 
                 textBuilder.Append(text);
             }
+
+            whisperTimer.Stop();
+            LastRecognitionDuration = whisperTimer.Elapsed;
 
             string recognized = textBuilder.ToString().Trim();
 
