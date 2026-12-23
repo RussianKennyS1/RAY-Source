@@ -477,10 +477,41 @@
                                   PanningMode="VerticalOnly">
                         <ScrollViewer.Resources>
                             <Style TargetType="{x:Type ScrollBar}">
-                                <Setter Property="Width" Value="10"/>
-                                <Setter Property="Background" Value="#171717"/>
-                                <Setter Property="Foreground" Value="#666666"/>
-                                <Setter Property="Margin" Value="3,0,0,0"/>
+                                <Setter Property="Width" Value="6"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="Margin" Value="2,2,1,2"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="{x:Type ScrollBar}">
+                                            <Grid Background="Transparent">
+                                                <Track x:Name="PART_Track"
+                                                       IsDirectionReversed="True"
+                                                       IsEnabled="{TemplateBinding IsMouseOver}">
+                                                    <Track.Thumb>
+                                                        <Thumb>
+                                                            <Thumb.Template>
+                                                                <ControlTemplate TargetType="{x:Type Thumb}">
+                                                                    <Border x:Name="ThumbBorder"
+                                                                            Background="#414141"
+                                                                            CornerRadius="3"
+                                                                            Margin="1"/>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="ThumbBorder" Property="Background" Value="#666666"/>
+                                                                        </Trigger>
+                                                                        <Trigger Property="IsDragging" Value="True">
+                                                                            <Setter TargetName="ThumbBorder" Property="Background" Value="#858585"/>
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Thumb.Template>
+                                                        </Thumb>
+                                                    </Track.Thumb>
+                                                </Track>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
                             </Style>
                         </ScrollViewer.Resources>
 
@@ -539,7 +570,11 @@
                             Content="◉    Память R.A.Y."
                             Click="MemoryButton_Click"/>
 
-                    <Button Grid.Row="9" Style="{StaticResource NavButton}" Content="⚙    Настройки"/>
+                    <Button Grid.Row="9"
+                            x:Name="SettingsButton"
+                            Style="{StaticResource NavButton}"
+                            Content="⚙    Настройки"
+                            Click="SettingsButton_Click"/>
                 </Grid>
 
                 <Border Grid.Row="1"
