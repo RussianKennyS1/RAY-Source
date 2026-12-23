@@ -884,7 +884,14 @@ public sealed class VoiceInputService : IDisposable
         var textBuilder = new StringBuilder();
         var recognitionTimer = Stopwatch.StartNew();
 
-        await foreach (var result in _processor.ProcessAsync(wavStream))
+        // Промежуточные чанки непрерывного режима уже использовали основной
+        // processor. Финальный проход запускаем на отдельном экземпляре,
+        // чтобы контекст предыдущих фрагментов не влиял на итоговую фразу.
+        using var finalProcessor = _factory!.CreateBuilder()
+            .WithLanguage("auto")
+            .Build();
+
+        await foreach (var result in finalProcessor.ProcessAsync(wavStream))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
