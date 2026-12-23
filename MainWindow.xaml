@@ -761,10 +761,18 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <WrapPanel x:Name="AttachmentPanel"
-                               Grid.Row="0"
-                               Margin="2,0,2,7"
-                               Visibility="Collapsed"/>
+                    <ScrollViewer x:Name="AttachmentScroller"
+                                  Grid.Row="0"
+                                  Height="82"
+                                  Margin="2,0,2,7"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Disabled"
+                                  Visibility="Collapsed"
+                                  CanContentScroll="True">
+                        <StackPanel x:Name="AttachmentPanel"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"/>
+                    </ScrollViewer>
 
                     <TextBox x:Name="MessageInput"
                              Grid.Row="1"
