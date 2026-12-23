@@ -127,7 +127,7 @@ public sealed class VoiceInputService : IDisposable
 
         var waveIn = new WaveIn
         {
-            DeviceNumber = SelectedDeviceNumber >= 0 ? SelectedDeviceNumber : 0,
+            DeviceNumber = SelectedDeviceNumber,
             WaveFormat = new WaveFormat(SampleRate, 16, 1),
             BufferMilliseconds = BufferMilliseconds,
             NumberOfBuffers = 3
@@ -543,7 +543,7 @@ public sealed class VoiceInputService : IDisposable
 
         var waveIn = new WaveIn
         {
-            DeviceNumber = SelectedDeviceNumber >= 0 ? SelectedDeviceNumber : 0,
+            DeviceNumber = SelectedDeviceNumber,
             WaveFormat = new WaveFormat(SampleRate, 16, 1),
             BufferMilliseconds = BufferMilliseconds,
             NumberOfBuffers = 3
