@@ -4,6 +4,7 @@ namespace RAY.Services;
 
 public sealed record TranscriptCorrectionResult(
     string OriginalText,
+    string CandidateText,
     string CorrectedText,
     bool WasCorrectionAccepted,
     string? RejectionReason);
@@ -41,6 +42,7 @@ public sealed class TranscriptCorrectionService
             return new TranscriptCorrectionResult(
                 transcript,
                 transcript,
+                transcript,
                 false,
                 "Исходный текст пуст.");
         }
@@ -56,6 +58,7 @@ public sealed class TranscriptCorrectionService
         {
             return new TranscriptCorrectionResult(
                 transcript,
+                corrected,
                 transcript,
                 false,
                 "Qwen вернула пустой результат.");
@@ -69,6 +72,7 @@ public sealed class TranscriptCorrectionService
         {
             return new TranscriptCorrectionResult(
                 transcript,
+                corrected,
                 transcript,
                 false,
                 rejectionReason);
@@ -76,6 +80,7 @@ public sealed class TranscriptCorrectionService
 
         return new TranscriptCorrectionResult(
             transcript,
+            corrected,
             corrected,
             true,
             null);
