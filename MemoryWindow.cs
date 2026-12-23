@@ -502,9 +502,11 @@ public sealed class MemoryWindow : Window
         };
 
         var addButton = CreateButton("Добавить", true);
+        addButton.Foreground = Brushes.White;
         addButton.Click += AddMemory_Click;
 
         var deleteButton = CreateButton("Удалить выбранное", false);
+        deleteButton.Foreground = Brush("#E17373");
         deleteButton.Margin = new Thickness(8, 0, 0, 0);
         deleteButton.Click += DeleteMemory_Click;
 
@@ -536,7 +538,7 @@ public sealed class MemoryWindow : Window
 
         Content = new Border
         {
-            Background = BackgroundBrush,
+            Background = Brush("#111111"),
             BorderBrush = BorderBrushColor,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(14),
