@@ -295,7 +295,12 @@ public sealed class AIClient
             model,
             messages,
             temperature = 0.1,
-            max_tokens = 500,
+            top_p = 0.8,
+            max_tokens = 160,
+            chat_template_kwargs = new
+            {
+                enable_thinking = false
+            },
             stream = false
         };
 
