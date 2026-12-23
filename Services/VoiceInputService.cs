@@ -61,6 +61,8 @@ public sealed class VoiceInputService : IDisposable
 
     public TimeSpan LastRecognitionDuration { get; private set; }
 
+    private Stopwatch? _ordinaryCaptureTimer;
+
     public bool IsRecording =>
         _waveIn is not null && !_isStopping;
 
@@ -96,6 +98,8 @@ public sealed class VoiceInputService : IDisposable
 
         _committedText = "";
         _recordingError = null;
+        LastCaptureDuration = TimeSpan.Zero;
+        LastRecognitionDuration = TimeSpan.Zero;
         _isStopping = false;
 
         _recordingStopped = new TaskCompletionSource<bool>(
@@ -119,6 +123,7 @@ public sealed class VoiceInputService : IDisposable
             _processingTask = Task.Run(ProcessAudioLoopAsync);
 
             waveIn.StartRecording();
+            _ordinaryCaptureTimer = Stopwatch.StartNew();
 
             StatusChanged?.Invoke(
                 "Слушаю... Определяю язык автоматически.");
@@ -327,6 +332,7 @@ public sealed class VoiceInputService : IDisposable
         using var wavStream = CreateWavStream(samples);
 
         var textBuilder = new StringBuilder();
+        var whisperTimer = Stopwatch.StartNew();
 
         await foreach (var result in _processor.ProcessAsync(wavStream))
         {
@@ -340,6 +346,9 @@ public sealed class VoiceInputService : IDisposable
 
             textBuilder.Append(text);
         }
+
+        whisperTimer.Stop();
+        LastRecognitionDuration += whisperTimer.Elapsed;
 
         string recognizedText = textBuilder.ToString().Trim();
 
@@ -729,6 +738,10 @@ public sealed class VoiceInputService : IDisposable
 
         StatusChanged?.Invoke(
             "Завершаю распознавание...");
+
+        _ordinaryCaptureTimer?.Stop();
+        LastCaptureDuration = _ordinaryCaptureTimer?.Elapsed ?? TimeSpan.Zero;
+        _ordinaryCaptureTimer = null;
 
         waveIn.StopRecording();
 
