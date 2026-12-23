@@ -324,7 +324,6 @@ public partial class MainWindow : Window
 
         var header = new Grid { Margin = new Thickness(0, 0, 0, 12) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var heading = new StackPanel();
         heading.Children.Add(new TextBlock
         {
@@ -351,25 +350,6 @@ public partial class MainWindow : Window
         });
         header.Children.Add(heading);
 
-        var close = new Button
-        {
-            Content = "×",
-            Width = 32,
-            Height = 32,
-            FontSize = 21,
-            Foreground = muted,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Cursor = Cursors.Hand
-        };
-        close.Click += (_, _) => dialog.Close();
-        Grid.SetColumn(close, 1);
-        header.Children.Add(close);
-        header.MouseLeftButtonDown += (_, args) =>
-        {
-            if (args.ButtonState == MouseButtonState.Pressed)
-                dialog.DragMove();
-        };
         Grid.SetRow(header, 0);
         body.Children.Add(header);
 
