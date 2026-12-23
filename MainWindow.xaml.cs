@@ -1633,45 +1633,15 @@ public partial class MainWindow : Window
 
             token.ThrowIfCancellationRequested();
 
-            string finalText = recognizedText;
-            var correctionTimer = Stopwatch.StartNew();
+            totalTimer.Stop();
 
             if (!string.IsNullOrWhiteSpace(recognizedText))
             {
-                ActivityText.Text = "Речь распознана. Исправляю текст...";
-                AIStatusText.Text = "Qwen корректирует транскрипт";
-
-                try
-                {
-                    finalText =
-                        await _transcriptCorrectionService.CorrectAsync(
-                            _selectedModel,
-                            recognizedText,
-                            token);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    finalText = recognizedText;
-                    AIStatusText.Text =
-                        "Корректор недоступен, использую текст Whisper: " + ex.Message;
-                }
-            }
-
-            correctionTimer.Stop();
-            totalTimer.Stop();
-
-            if (!string.IsNullOrWhiteSpace(finalText))
-            {
-                MessageInput.Text = finalText;
+                MessageInput.Text = recognizedText;
                 MessageInput.CaretIndex = MessageInput.Text.Length;
                 ActivityText.Text = "Голосовой ввод завершён";
                 AIStatusText.Text =
-                    $"Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F1} с | " +
-                    $"Qwen: {correctionTimer.Elapsed.TotalSeconds:F1} с";
+                    $"Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F1} с";
             }
             else
             {
@@ -1684,9 +1654,8 @@ public partial class MainWindow : Window
                 $"WHISPER: {recognizedText}\n\n" +
                 $"Захват фразы с VAD: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
                 $"Распознавание Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с\n" +
-                $"Коррекция Qwen: {correctionTimer.Elapsed.TotalSeconds:F2} с\n" +
                 $"Общее время: {totalTimer.Elapsed.TotalSeconds:F2} с\n\n" +
-                $"ИТОГОВЫЙ ТЕКСТ: {finalText}";
+                $"РАСПОЗНАННЫЙ ТЕКСТ: {recognizedText}";
         }
         catch (OperationCanceledException)
         {
