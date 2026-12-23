@@ -352,7 +352,9 @@ public partial class MainWindow : Window
                         AIStatusText.Text = "R.A.Y. Vision / OCR";
                     }
                 }
-            }.
+            }
+            else
+            {
                 if (results.Count > 1)
                 {
                     double firstScore = results[0].Score;
