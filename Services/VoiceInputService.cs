@@ -696,6 +696,11 @@ public sealed class VoiceInputService : IDisposable
                 audio = capturedAudio.ToArray();
             }
 
+            // Используем ту же обрезку тишины, что и в обычной диктовке,
+            // чтобы финальное аудио обоих режимов поступало в Whisper
+            // с одинаковыми отступами до и после речи.
+            audio = TrimRecordingSilence(audio);
+
             if (audio.Length < SampleRate / 3)
                 return "";
 
