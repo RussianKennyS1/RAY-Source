@@ -171,6 +171,7 @@ public partial class MainWindow : Window
     {
         public int Id { get; init; }
         public string Name { get; init; } = "";
+        public override string ToString() => Name;
     }
 
     private void LoadAudioDeviceSettings()
@@ -222,16 +223,29 @@ public partial class MainWindow : Window
         var dialog = new Window
         {
             Title = "Настройки R.A.Y.",
-            Width = 480,
-            Height = 365,
-            ResizeMode = ResizeMode.NoResize,
+            Width = 560,
+            Height = 440,
+            MinWidth = 480,
+            MinHeight = 360,
+            ResizeMode = ResizeMode.CanResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             WindowStyle = WindowStyle.None,
-            Background = new SolidColorBrush(Color.FromRgb(17, 17, 17)),
+            AllowsTransparency = true,
+            Background = Brushes.Transparent,
             Foreground = bright,
             ShowInTaskbar = false
         };
+
+        System.Windows.Shell.WindowChrome.SetWindowChrome(dialog,
+            new System.Windows.Shell.WindowChrome
+            {
+                CaptionHeight = 0,
+                ResizeBorderThickness = new Thickness(7),
+                GlassFrameThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(14),
+                UseAeroCaptionButtons = false
+            });
 
         var root = new Grid { Margin = new Thickness(18) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -300,8 +314,15 @@ public partial class MainWindow : Window
             "Выход звука для голоса R.A.Y.",
             "УСТРОЙСТВО ВЫВОДА",
             outputCombo, panelBrush, borderBrush, muted, bright));
-        Grid.SetRow(cards, 1);
-        root.Children.Add(cards);
+        var cardsScroll = new ScrollViewer
+        {
+            Content = cards,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            CanContentScroll = false
+        };
+        Grid.SetRow(cardsScroll, 1);
+        root.Children.Add(cardsScroll);
 
         var footer = new Grid { Margin = new Thickness(0, 8, 0, 0) };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -380,6 +401,7 @@ public partial class MainWindow : Window
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(14),
+            ClipToBounds = true,
             Child = root
         };
         dialog.ShowDialog();
@@ -397,8 +419,16 @@ public partial class MainWindow : Window
             Height = 34,
             Padding = new Thickness(10, 4, 8, 4),
             FontSize = 11,
-            Style = (Style)Application.Current.MainWindow.FindResource(typeof(ComboBox)),
-            ItemContainerStyle = (Style)Application.Current.MainWindow.FindResource(typeof(ComboBoxItem)),
+            ItemContainerStyle = new Style(typeof(ComboBoxItem))
+            {
+                Setters =
+                {
+                    new Setter(Control.ForegroundProperty, new SolidColorBrush(Color.FromRgb(235, 235, 235))),
+                    new Setter(Control.BackgroundProperty, Brushes.Transparent),
+                    new Setter(Control.PaddingProperty, new Thickness(10, 8, 10, 8)),
+                    new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch)
+                }
+            },
             Background = new SolidColorBrush(Color.FromRgb(32, 32, 32)),
             Foreground = new SolidColorBrush(Color.FromRgb(240, 240, 240)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(59, 59, 59)),
