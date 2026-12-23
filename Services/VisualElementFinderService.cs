@@ -78,7 +78,7 @@ public sealed class VisualElementFinderService
                     $"- {window.Title}; прямоугольник окна на виртуальном рабочем столе: " +
                     $"X={window.X}, Y={window.Y}, ширина={window.Width}, высота={window.Height}."));
 
-            string prompt = $"""
+            string prompt = $$"""
                 Найди на изображении ОДИН наиболее подходящий видимый элемент интерфейса для команды:
                 «{{query}}»
 
