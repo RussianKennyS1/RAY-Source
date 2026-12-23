@@ -471,7 +471,7 @@
 
                     <ScrollViewer Grid.Row="4"
                                   x:Name="HistoryScrollViewer"
-                                  VerticalScrollBarVisibility="Visible"
+                                  VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   CanContentScroll="True"
                                   PanningMode="VerticalOnly">
