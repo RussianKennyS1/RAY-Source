@@ -1791,7 +1791,7 @@ public partial class MainWindow : Window
                     AIStatusText.ToolTip =
                         $"WHISPER (исходный текст):\n{correction.OriginalText}\n\n" +
                         $"QWEN (результат коррекции):\n" +
-                        $"{(correction.WasCorrectionAccepted ? correction.CorrectedText : correction.CorrectedText)}\n\n" +
+                        $"{correction.CandidateText}\n\n" +
                         $"РЕШЕНИЕ: {correctionStatus}";
                 }
                 catch (OperationCanceledException)
