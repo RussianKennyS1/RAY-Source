@@ -3,6 +3,7 @@ using RAY.Models;
 using RAY.Services;
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -55,6 +56,9 @@ public partial class MainWindow : Window
     private bool _isRecording;
     private bool _isVoiceBusy;
     private bool _isVoiceSessionActive;
+    private string _dictationBaseText = "";
+    private readonly List<Border> _audioBars = new();
+    private int _audioVisualizerFrame;
 
 
     // ---------------------------------------------------------
@@ -64,6 +68,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeAudioVisualizer();
 
         _uiAutomationService = new UIAutomationService();
 
@@ -111,7 +116,7 @@ public partial class MainWindow : Window
             {
                 if (_isRecording)
                 {
-                    MessageInput.Text = text;
+                    MessageInput.Text = BuildDictationText(text);
                     MessageInput.CaretIndex = MessageInput.Text.Length;
                 }
             });
@@ -130,12 +135,79 @@ public partial class MainWindow : Window
         {
             Dispatcher.InvokeAsync(() =>
             {
-                if (AudioLevelBar is not null && _isRecording)
-                    AudioLevelBar.Value = level;
+                if (AudioVisualizerGrid is not null && _isRecording)
+                    UpdateAudioVisualizer(level);
             });
         };
 
         MessageInput.Focus();
+    }
+
+    private string BuildDictationText(string recognizedText)
+    {
+        if (string.IsNullOrWhiteSpace(recognizedText))
+            return _dictationBaseText;
+
+        if (string.IsNullOrWhiteSpace(_dictationBaseText))
+            return recognizedText;
+
+        string separator = char.IsWhiteSpace(_dictationBaseText[^1])
+            ? string.Empty
+            : " ";
+
+        return _dictationBaseText + separator + recognizedText;
+    }
+
+    private void InitializeAudioVisualizer()
+    {
+        const int barCount = 48;
+
+        AudioVisualizerGrid.ColumnDefinitions.Clear();
+        AudioVisualizerGrid.Children.Clear();
+        _audioBars.Clear();
+
+        for (int i = 0; i < barCount; i++)
+        {
+            AudioVisualizerGrid.ColumnDefinitions.Add(
+                new ColumnDefinition
+                {
+                    Width = new GridLength(1, GridUnitType.Star)
+                });
+
+            var bar = new Border
+            {
+                Width = 3,
+                Height = 3,
+                CornerRadius = new CornerRadius(2),
+                Background = new SolidColorBrush(Color.FromRgb(53, 183, 164)),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Opacity = 0.9
+            };
+
+            Grid.SetColumn(bar, i);
+            AudioVisualizerGrid.Children.Add(bar);
+            _audioBars.Add(bar);
+        }
+    }
+
+    private void UpdateAudioVisualizer(float audioLevel)
+    {
+        if (_audioBars.Count == 0)
+            return;
+
+        double level = Math.Clamp(audioLevel, 0f, 1f);
+        _audioVisualizerFrame++;
+
+        for (int i = 0; i < _audioBars.Count; i++)
+        {
+            double wave = 0.25 +
+                0.75 * Math.Abs(Math.Sin(i * 0.58 + _audioVisualizerFrame * 0.32));
+
+            double height = 3 + level * 33 * wave;
+            _audioBars[i].Height = Math.Clamp(height, 3, 36);
+            _audioBars[i].Opacity = 0.55 + level * 0.45;
+        }
     }
 
     // ---------------------------------------------------------
@@ -1617,7 +1689,7 @@ public partial class MainWindow : Window
 
                 if (!string.IsNullOrWhiteSpace(finalText))
                 {
-                    MessageInput.Text = finalText;
+                    MessageInput.Text = BuildDictationText(finalText);
                     MessageInput.CaretIndex = MessageInput.Text.Length;
                 }
 
@@ -1639,8 +1711,8 @@ public partial class MainWindow : Window
                 _isRecording = false;
                 _isVoiceBusy = false;
 
-                AudioLevelBar.Value = 0;
-                AudioLevelBar.Visibility = Visibility.Collapsed;
+                UpdateAudioVisualizer(0);
+                AudioVisualizerGrid.Visibility = Visibility.Collapsed;
 
                 MicButton.IsEnabled =
                     !_isGenerating &&
@@ -1674,9 +1746,10 @@ public partial class MainWindow : Window
             (Style)FindResource("InputIconButtonActive");
         MicButton.ToolTip = "Остановить диктовку";
 
-        MessageInput.Clear();
-        AudioLevelBar.Value = 0;
-        AudioLevelBar.Visibility = Visibility.Visible;
+        _dictationBaseText = MessageInput.Text;
+        MessageInput.CaretIndex = MessageInput.Text.Length;
+        UpdateAudioVisualizer(0);
+        AudioVisualizerGrid.Visibility = Visibility.Visible;
 
         try
         {
@@ -1694,8 +1767,8 @@ public partial class MainWindow : Window
             _isRecording = false;
             _isVoiceBusy = false;
 
-            AudioLevelBar.Value = 0;
-            AudioLevelBar.Visibility = Visibility.Collapsed;
+            UpdateAudioVisualizer(0);
+            AudioVisualizerGrid.Visibility = Visibility.Collapsed;
 
             MicButton.Style =
                 (Style)FindResource("InputIconButtonInactive");
