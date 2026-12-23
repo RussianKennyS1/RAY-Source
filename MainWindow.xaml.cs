@@ -246,6 +246,70 @@ public partial class MainWindow : Window
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            // Специализированная команда закрытия конкретной вкладки.
+            // Не запускаем общий обход UI, OCR и тяжёлую Vision-модель.
+            if (command.Type == UIActionType.Click &&
+                TryParseCloseTabRequest(command.Target, out string tabName))
+            {
+                var appWindows = await Task.Run(
+                    () => _uiElementFinderService.FindApplicationWindows(command.Target),
+                    cancellationToken);
+
+                if (appWindows.Count == 0)
+                {
+                    responseMessage.Text =
+                        "Блокнот не найден среди открытых окон. Никаких нажатий не выполнялось.";
+                }
+                else
+                {
+                    var targetWindow = appWindows
+                        .Where(window => window.IsVisible && !window.IsMinimized)
+                        .OrderByDescending(window => window.IsForeground)
+                        .FirstOrDefault();
+
+                    if (targetWindow == null)
+                    {
+                        responseMessage.Text =
+                            "Блокнот найден, но его окно свёрнуто или скрыто. Разверни его, чтобы закрыть нужную вкладку.";
+                    }
+                    else
+                    {
+                        ActivityText.Text = "Закрываю указанную вкладку...";
+                        AIStatusText.Text = "R.A.Y. Tab Control";
+
+                        string closeResult = await _uiActionService.CloseTabAsync(
+                            targetWindow.ProcessId,
+                            tabName,
+                            cancellationToken);
+
+                        responseMessage.Text =
+                            $"Приложение: {targetWindow.Title}\n" +
+                            $"Вкладка: «{tabName}»\n\n" +
+                            closeResult;
+                    }
+                }
+
+                ActivityText.Text = IsCommandFailure(responseMessage.Text)
+                    ? "Вкладка не закрыта"
+                    : "Команда закрытия вкладки обработана";
+                AIStatusText.Text = "R.A.Y. Tab Control";
+
+                await _chatService.AddLocalExchangeAsync(
+                    userMessage,
+                    responseMessage.Text);
+
+                RefreshHistoryList();
+
+                if (speakResponse)
+                {
+                    await SpeakResponseSafelyAsync(
+                        responseMessage.Text,
+                        cancellationToken);
+                }
+
+                return;
+            }
+
             var results = await Task.Run(
                 () => _uiElementFinderService.FindElements(
                     command.Target,
@@ -760,6 +824,47 @@ public partial class MainWindow : Window
         RoutedEventArgs e)
     {
         Close();
+    }
+
+    private static bool TryParseCloseTabRequest(
+        string target,
+        out string tabName)
+    {
+        tabName = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(target))
+            return false;
+
+        bool asksToClose = Regex.IsMatch(
+            target,
+            @"\\b(закрыть|закрой|закрытия|close)\\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        bool mentionsTab = Regex.IsMatch(
+            target,
+            @"\\bвкладк\\w*",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        bool targetsNotepad = Regex.IsMatch(
+            target,
+            @"\\b(блокнот\\w*|notepad)\\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        if (!asksToClose || !mentionsTab || !targetsNotepad)
+            return false;
+
+        Match match = Regex.Match(
+            target,
+            @"вкладк\\w*\\s+(.+?)\\s+(?:в|из)\\s+(?:блокнот\\w*|notepad)\\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        if (!match.Success)
+            return false;
+
+        tabName = match.Groups[1].Value.Trim(
+            ' ', '\\t', '\\r', '\\n', ',', '.', '!', '?', '"', '\\'');
+
+        return !string.IsNullOrWhiteSpace(tabName);
     }
 
     // ---------------------------------------------------------
