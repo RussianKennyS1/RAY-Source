@@ -36,6 +36,10 @@ public sealed class VoiceInputService : IDisposable
 
     private const float MinimumAudioLevel = 0.006f;
 
+    // Moderate software gain helps with quiet microphone input.
+    // Samples are clamped to avoid exceeding the valid PCM range.
+    private const float InputGain = 2.0f;
+
     private readonly ConcurrentQueue<float[]> _audioQueue = new();
 
     private readonly string _modelRoot;
@@ -252,7 +256,10 @@ public sealed class VoiceInputService : IDisposable
                 e.Buffer,
                 i * 2);
 
-            samples[i] = sample / 32768f;
+            samples[i] = Math.Clamp(
+                (sample / 32768f) * InputGain,
+                -1f,
+                1f);
         }
 
         float sum = 0f;
@@ -545,7 +552,10 @@ public sealed class VoiceInputService : IDisposable
             for (int i = 0; i < count; i++)
             {
                 short sample = BitConverter.ToInt16(e.Buffer, i * 2);
-                frame[i] = sample / 32768f;
+                frame[i] = Math.Clamp(
+                    (sample / 32768f) * InputGain,
+                    -1f,
+                    1f);
                 sum += frame[i] * frame[i];
             }
 
