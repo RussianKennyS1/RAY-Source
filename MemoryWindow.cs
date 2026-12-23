@@ -50,13 +50,14 @@ public sealed class MemoryWindow : Window
         Background = BackgroundBrush;
         Foreground = TextBrush;
         FontFamily = new FontFamily("Segoe UI");
-        AllowsTransparency = false;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
         WindowChrome.SetWindowChrome(this, new WindowChrome
         {
             CaptionHeight = 0,
             ResizeBorderThickness = new Thickness(6),
             GlassFrameThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(0),
+            CornerRadius = new CornerRadius(14),
             UseAeroCaptionButtons = false
         });
         BorderThickness = new Thickness(0);
@@ -486,7 +487,15 @@ public sealed class MemoryWindow : Window
         Grid.SetRow(footer, 3);
         root.Children.Add(footer);
 
-        Content = root;
+        Content = new Border
+        {
+            Background = BackgroundBrush,
+            BorderBrush = BorderBrushColor,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            ClipToBounds = true,
+            Child = root
+        };
 
         RefreshMemoryList();
     }
@@ -548,8 +557,42 @@ public sealed class MemoryWindow : Window
             BorderBrush = BorderBrushColor,
             BorderThickness = new Thickness(1),
             FontWeight = FontWeights.Medium,
-            Cursor = System.Windows.Input.Cursors.Hand
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Template = CreateMemoryButtonTemplate()
         };
+    }
+
+    private static ControlTemplate CreateMemoryButtonTemplate()
+    {
+        var template = new ControlTemplate(typeof(Button));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+        border.SetBinding(Border.BackgroundProperty, new Binding("Background")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+        border.SetBinding(Border.BorderBrushProperty, new Binding("BorderBrush")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        content.SetValue(ContentPresenter.MarginProperty, new Thickness(2));
+        border.AppendChild(content);
+        template.VisualTree = border;
+
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Control.BackgroundProperty, Brush("#353535")));
+        template.Triggers.Add(hover);
+
+        var pressed = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
+        pressed.Setters.Add(new Setter(Control.BackgroundProperty, Brush("#414141")));
+        template.Triggers.Add(pressed);
+
+        return template;
     }
 
     private static SolidColorBrush Brush(string color)
