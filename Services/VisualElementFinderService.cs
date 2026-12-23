@@ -51,54 +51,71 @@ public sealed class VisualElementFinderService
 
         maxResults = Math.Clamp(maxResults, 1, 10);
         var monitors = _capture.GetMonitors();
-        var results = new List<VisualElementSearchResult>();
+        var scanRegions = new List<ScanRegion>();
 
         foreach (var monitor in monitors)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var relevantWindows = restrictToWindows?.Where(window =>
-                    window.IsVisible &&
-                    !window.IsMinimized &&
-                    Intersects(
-                        monitor.X, monitor.Y, monitor.Width, monitor.Height,
-                        window.X, window.Y, window.Width, window.Height))
-                .ToList();
-
-            if (restrictToWindows != null && (relevantWindows == null || relevantWindows.Count == 0))
+            if (restrictToWindows == null)
+            {
+                scanRegions.Add(new ScanRegion(
+                    monitor.Index, monitor.X, monitor.Y,
+                    monitor.Width, monitor.Height, "весь монитор"));
                 continue;
+            }
+
+            foreach (var window in restrictToWindows.Where(window =>
+                window.IsVisible &&
+                !window.IsMinimized &&
+                Intersects(
+                    monitor.X, monitor.Y, monitor.Width, monitor.Height,
+                    window.X, window.Y, window.Width, window.Height)))
+            {
+                int left = (int)Math.Max(monitor.X, Math.Floor(window.X));
+                int top = (int)Math.Max(monitor.Y, Math.Floor(window.Y));
+                int right = (int)Math.Min(monitor.X + monitor.Width, Math.Ceiling(window.X + window.Width));
+                int bottom = (int)Math.Min(monitor.Y + monitor.Height, Math.Ceiling(window.Y + window.Height));
+
+                if (right <= left || bottom <= top)
+                    continue;
+
+                scanRegions.Add(new ScanRegion(
+                    monitor.Index, left, top, right - left, bottom - top,
+                    $"окно «{window.Title}»"));
+            }
+        }
+
+        var results = new List<VisualElementSearchResult>();
+
+        foreach (var region in scanRegions)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
 
             byte[] image = await Task.Run(
-                () => _capture.CaptureMonitorAsPng(monitor.Index),
+                () => _capture.CaptureRegionAsPng(
+                    region.X, region.Y, region.Width, region.Height),
                 cancellationToken);
-
-            string windowContext = relevantWindows == null
-                ? "Ограничение по окну не задано. Ищи на всём изображении."
-                : string.Join("\n", relevantWindows.Select(window =>
-                    $"- {window.Title}; прямоугольник окна на виртуальном рабочем столе: " +
-                    $"X={window.X}, Y={window.Y}, ширина={window.Width}, высота={window.Height}."));
 
             string prompt = $$"""
                 Найди на изображении ОДИН наиболее подходящий видимый элемент интерфейса для команды:
                 «{{query}}»
 
-                Это задача визуальной локализации, а не общего описания экрана.
-                Ищи в том числе графические иконки без текста: крестик закрытия, шестерёнку,
-                лупу, меню из трёх полосок/точек, стрелку, кнопку запуска и другие символы.
-                Не считай обычный декоративный рисунок кнопкой.
-                {{windowContext}}
+                Анализируй только изображение {{region.Description}}.
+                Ищи текстовые кнопки, вкладки, поля и графические иконки без текста:
+                крестик закрытия, шестерёнку, лупу, меню из трёх точек, стрелки,
+                значки запуска, сохранения и другие элементы управления.
+                Сопоставляй элемент с назначением команды и окружающим интерфейсом.
+                Не выбирай соседнюю вкладку или похожую кнопку только из-за близкого расположения.
+                Если подходящего элемента нет или нельзя определить его однозначно,
+                верни found=false. Не угадывай координаты.
 
-                Координаты в ответе должны быть ПИКСЕЛЯМИ относительно ЛЕВОГО ВЕРХНЕГО УГЛА
-                данного изображения монитора. Используй НОРМАЛИЗОВАННЫЕ координаты от 0 до 1000:
-                x=0 — левый край, x=1000 — правый край; y=0 — верх, y=1000 — низ.
-                width и height также задавай в этой шкале. Не возвращай пиксели.
-                Размер исходного изображения монитора: {{monitor.Width}} x {{monitor.Height}}.
-                Изображение могло быть уменьшено перед отправкой, поэтому используй только шкалу 0..1000.
-                Если указан прямоугольник окна, выбранная область обязана находиться внутри него.
-                Окно задано в виртуальных координатах рабочего стола. Учитывай начало монитора
-                X={{monitor.X}}, Y={{monitor.Y}}, когда определяешь, где окно находится на снимке.
+                Координаты задавай нормализованными числами от 0 до 1000
+                относительно этого изображения: (0,0) — левый верхний угол,
+                (1000,1000) — правый нижний угол.
+                Размер изображения: {{region.Width}} x {{region.Height}} пикселей.
 
-                Верни только один JSON-объект без Markdown и без пояснений:
+                Верни только один JSON-объект без Markdown:
                 {
                   "found": true,
                   "description": "короткое описание найденного элемента",
@@ -108,10 +125,10 @@ public sealed class VisualElementFinderService
                   "width": 10,
                   "height": 10,
                   "confidence": 0.0,
-                  "reason": "почему считаешь, что это нужный элемент"
+                  "reason": "почему это нужный элемент"
                 }
 
-                Если нужного элемента нет или нельзя уверенно определить его:
+                Если не уверен:
                 {
                   "found": false,
                   "description": "",
@@ -121,10 +138,8 @@ public sealed class VisualElementFinderService
                   "width": 0,
                   "height": 0,
                   "confidence": 0.0,
-                  "reason": "почему элемент не найден"
+                  "reason": "почему элемент нельзя определить"
                 }
-
-                Не выдумывай элементы и координаты. confidence от 0 до 1.
                 """;
 
             string response = await _aiClient.AnalyzeImageAsync(
@@ -132,41 +147,26 @@ public sealed class VisualElementFinderService
                 prompt,
                 image,
                 cancellationToken,
-                maxTokens: 450);
+                maxTokens: 320);
 
             var parsed = ParseResponse(response);
             if (parsed == null || parsed.Confidence < 0.65)
                 continue;
 
-            // AIClient уменьшает большие снимки до 1600 px по длинной стороне.
-            // Нормализованные координаты 0..1000 не зависят от этого масштаба.
-            int localX = (int)Math.Round(parsed.X / 1000.0 * monitor.Width);
-            int localY = (int)Math.Round(parsed.Y / 1000.0 * monitor.Height);
-            int localRight = (int)Math.Round((parsed.X + parsed.Width) / 1000.0 * monitor.Width);
-            int localBottom = (int)Math.Round((parsed.Y + parsed.Height) / 1000.0 * monitor.Height);
-            int localWidth = Math.Max(1, localRight - localX);
-            int localHeight = Math.Max(1, localBottom - localY);
-
-            if (relevantWindows != null &&
-                !relevantWindows.Any(window =>
-                    IsInside(localX, localY, localWidth, localHeight,
-                        window.X - monitor.X,
-                        window.Y - monitor.Y,
-                        window.Width,
-                        window.Height)))
-            {
-                continue;
-            }
+            int localX = (int)Math.Round(parsed.X / 1000.0 * region.Width);
+            int localY = (int)Math.Round(parsed.Y / 1000.0 * region.Height);
+            int localRight = (int)Math.Round((parsed.X + parsed.Width) / 1000.0 * region.Width);
+            int localBottom = (int)Math.Round((parsed.Y + parsed.Height) / 1000.0 * region.Height);
 
             results.Add(new VisualElementSearchResult
             {
                 Description = parsed.Description,
                 TargetType = parsed.TargetType,
-                MonitorIndex = monitor.Index,
-                X = monitor.X + localX,
-                Y = monitor.Y + localY,
-                Width = localWidth,
-                Height = localHeight,
+                MonitorIndex = region.MonitorIndex,
+                X = region.X + localX,
+                Y = region.Y + localY,
+                Width = Math.Max(1, localRight - localX),
+                Height = Math.Max(1, localBottom - localY),
                 Confidence = parsed.Confidence,
                 Reason = parsed.Reason
             });
@@ -276,6 +276,8 @@ public sealed class VisualElementFinderService
         x >= boundsX && y >= boundsY &&
         x + width <= boundsX + boundsWidth &&
         y + height <= boundsY + boundsHeight;
+
+    private sealed record ScanRegion(int MonitorIndex, int X, int Y, int Width, int Height, string Description);
 
     private sealed record ParsedVisualTarget(
         string Description,
