@@ -149,7 +149,7 @@ public sealed class UIElementFinderService
 
         foreach (var candidate in candidateWindows)
         {
-            var window = _automationService.GetWindowWithElements(candidate.WindowHandle);
+            var window = _automationService.GetWindowWithElements(candidate.WindowHandle, parsed.ControlTypes);
             if (window == null)
                 continue;
 
