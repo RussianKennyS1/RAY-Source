@@ -354,7 +354,7 @@ public sealed class UIAutomationService
             var conditions = controlTypes
                 .Select(GetControlType)
                 .Where(type => type != null)
-                .Select(type => (Condition)new PropertyCondition(
+                .Select(type => (System.Windows.Automation.Condition)new PropertyCondition(
                     AutomationElement.ControlTypeProperty,
                     type!))
                 .ToArray();
@@ -365,7 +365,7 @@ public sealed class UIAutomationService
                 return info;
             }
 
-            Condition filter = conditions.Length == 1
+            System.Windows.Automation.Condition filter = conditions.Length == 1
                 ? conditions[0]
                 : new OrCondition(conditions);
 
