@@ -22,6 +22,175 @@ public sealed class UIActionService
     }
 
     // ---------------------------------------------------------
+    // ЗАКРЫТИЕ КОНКРЕТНОЙ ВКЛАДКИ
+    // ---------------------------------------------------------
+
+    public async Task<string> CloseTabAsync(
+        int processId,
+        string tabName,
+        CancellationToken cancellationToken = default)
+    {
+        if (processId <= 0 || string.IsNullOrWhiteSpace(tabName))
+            return "Не удалось определить приложение или название вкладки.";
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            AutomationElement? targetTab = null;
+            AutomationElement? targetWindow = null;
+            string expected = NormalizeTabName(tabName);
+
+            var root = AutomationElement.RootElement;
+            var windows = root.FindAll(
+                TreeScope.Children,
+                System.Windows.Automation.Condition.TrueCondition);
+
+            foreach (AutomationElement window in windows)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                try
+                {
+                    if (window.Current.ProcessId != processId)
+                        continue;
+
+                    var tabs = window.FindAll(
+                        TreeScope.Descendants,
+                        new PropertyCondition(
+                            AutomationElement.ControlTypeProperty,
+                            ControlType.TabItem));
+
+                    foreach (AutomationElement tab in tabs)
+                    {
+                        try
+                        {
+                            string actual = NormalizeTabName(tab.Current.Name);
+                            if (actual.Length == 0)
+                                continue;
+
+                            if (actual == expected ||
+                                actual.Contains(expected, StringComparison.OrdinalIgnoreCase) ||
+                                expected.Contains(actual, StringComparison.OrdinalIgnoreCase))
+                            {
+                                targetTab = tab;
+                                targetWindow = window;
+                                break;
+                            }
+                        }
+                        catch (Exception ex) when (IsAutomationException(ex))
+                        {
+                            // Вкладка могла исчезнуть во время обхода.
+                        }
+                    }
+
+                    if (targetTab != null)
+                        break;
+                }
+                catch (Exception ex) when (IsAutomationException(ex))
+                {
+                    continue;
+                }
+            }
+
+            if (targetTab == null || targetWindow == null)
+                return $"Не нашёл вкладку «{tabName}» в указанном приложении. Нажатия не было.";
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Сначала ищем настоящую кнопку закрытия внутри вкладки.
+            try
+            {
+                var buttons = targetTab.FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(
+                        AutomationElement.ControlTypeProperty,
+                        ControlType.Button));
+
+                foreach (AutomationElement button in buttons)
+                {
+                    try
+                    {
+                        string name = button.Current.Name ?? string.Empty;
+                        string automationId = button.Current.AutomationId ?? string.Empty;
+
+                        bool isCloseButton =
+                            name.Contains("закры", StringComparison.OrdinalIgnoreCase) ||
+                            name.Contains("close", StringComparison.OrdinalIgnoreCase) ||
+                            automationId.Contains("close", StringComparison.OrdinalIgnoreCase);
+
+                        if (!isCloseButton || !button.Current.IsEnabled)
+                            continue;
+
+                        if (button.TryGetCurrentPattern(
+                            InvokePattern.Pattern,
+                            out object invokeObject))
+                        {
+                            ((InvokePattern)invokeObject).Invoke();
+                            await Task.Delay(250, cancellationToken);
+                            return "Команда закрытия отправлена штатной кнопке вкладки через UI Automation.";
+                        }
+
+                        Rect closeRect = button.Current.BoundingRectangle;
+                        if (!closeRect.IsEmpty && closeRect.Width > 0 && closeRect.Height > 0)
+                        {
+                            int closeX = (int)(closeRect.Left + closeRect.Width / 2);
+                            int closeY = (int)(closeRect.Top + closeRect.Height / 2);
+                            _mouse.MoveTo(closeX, closeY);
+                            _mouse.Click(MouseButton.Left);
+                            await Task.Delay(250, cancellationToken);
+                            return $"Нажатие отправлено по кнопке закрытия вкладки ({closeX}, {closeY}).";
+                        }
+                    }
+                    catch (Exception ex) when (IsAutomationException(ex))
+                    {
+                        // Проверяем следующий доступный элемент.
+                    }
+                }
+            }
+            catch (Exception ex) when (IsAutomationException(ex))
+            {
+                // Некоторые приложения не публикуют кнопку закрытия в дереве UIA.
+            }
+
+            // Вкладка найдена точно. Если кнопка закрытия не опубликована в UIA,
+            // используем узкую область крестика у правого края ИМЕННО этой вкладки.
+            Rect tabRect = targetTab.Current.BoundingRectangle;
+            if (tabRect.IsEmpty || tabRect.Width < 45 || tabRect.Height < 18)
+                return "Вкладка найдена, но её геометрия не позволяет безопасно определить крестик. Нажатия не было.";
+
+            int offset = Math.Clamp((int)Math.Round(tabRect.Height * 0.55), 10, 18);
+            int x = (int)Math.Round(tabRect.Right - offset);
+            int y = (int)Math.Round(tabRect.Top + tabRect.Height / 2);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            _mouse.MoveTo(x, y);
+            _mouse.Click(MouseButton.Left);
+            await Task.Delay(250, cancellationToken);
+
+            return $"Вкладка «{tabName}» найдена через UI Automation. Щелчок отправлен в область крестика у её правого края ({x}, {y}); результат приложения нужно проверить.";
+        }
+        catch (Exception ex) when (IsAutomationException(ex))
+        {
+            return $"Не удалось закрыть вкладку «{tabName}»: {ex.Message}";
+        }
+    }
+
+    private static string NormalizeTabName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+
+        return string.Join(" ",
+            value.ToLowerInvariant()
+                .Select(ch => char.IsLetterOrDigit(ch) ? ch : ' ')
+                .ToArray()
+                .ToString()
+                ?.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            ?? Array.Empty<string>());
+    }
+
+    // ---------------------------------------------------------
     // НАВЕДЕНИЕ КУРСОРА
     // ---------------------------------------------------------
 
