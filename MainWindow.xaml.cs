@@ -843,7 +843,7 @@ public partial class MainWindow : Window
 
         return Regex.IsMatch(
             query,
-            @"(крестик|иконк\\w*|значок|шестер\\w*|луп\\w*|три\\s+точки|три\\s+полос|без\\s+текста|пиктограмм\\w*|графическ\\w*)",
+            @"(крестик|иконк\w*|значок|шестер\w*|луп\w*|три\s+точки|три\s+полос|без\s+текста|пиктограмм\w*|графическ\w*)",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
