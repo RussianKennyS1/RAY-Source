@@ -73,17 +73,16 @@ public sealed class OcrElementFinderService
 
         maxResults = Math.Clamp(maxResults, 1, 30);
 
-        string[] terms = Normalize(query)
+        string[][] termGroups = Normalize(query)
             .Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Where(word => !IgnoredWords.Contains(word))
             .Where(word => word.Length > 1)
-            .SelectMany(word => SearchSynonyms.TryGetValue(word, out var synonyms)
+            .Select(word => SearchSynonyms.TryGetValue(word, out var synonyms)
                 ? synonyms
                 : new[] { word })
-            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        if (terms.Length == 0)
+        if (termGroups.Length == 0)
             return new List<OcrElementSearchResult>();
 
         var monitors = _capture.GetMonitors();
@@ -148,23 +147,25 @@ public sealed class OcrElementFinderService
                         continue;
                 }
 
-                int matched = terms.Count(term =>
-                    lineText.Contains(term, StringComparison.OrdinalIgnoreCase));
+                int matched = termGroups.Count(group =>
+                    group.Any(term =>
+                        lineText.Contains(term, StringComparison.OrdinalIgnoreCase)));
 
                 if (matched == 0)
                     continue;
 
                 // Если запрос содержит несколько значимых слов, требуем
                 // совпадение большей части, чтобы не тыкать наугад.
-                int required = terms.Length == 1
+                int required = termGroups.Length == 1
                     ? 1
-                    : Math.Max(1, (int)Math.Ceiling(terms.Length * 0.6));
+                    : Math.Max(1, (int)Math.Ceiling(termGroups.Length * 0.6));
 
                 if (matched < required)
                     continue;
 
                 var matchedWords = line.Where(word =>
-                    terms.Any(term => Normalize(word.Text).Contains(term, StringComparison.OrdinalIgnoreCase)))
+                    termGroups.Any(group => group.Any(term =>
+                        Normalize(word.Text).Contains(term, StringComparison.OrdinalIgnoreCase))))
                     .ToList();
 
                 if (matchedWords.Count == 0)
