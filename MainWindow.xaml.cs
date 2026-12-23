@@ -250,14 +250,19 @@ public partial class MainWindow : Window
 
             if (results == null || results.Count == 0)
             {
-                responseMessage.Text =
-                    "Не удалось найти подходящий элемент интерфейса.\n\n" +
-                    "Проверь, что нужное приложение открыто и элемент виден.";
+                string availability = await Task.Run(
+                    () => _uiElementFinderService.DescribeWindowAvailability(command.Target),
+                    cancellationToken);
+
+                responseMessage.Text = !string.IsNullOrWhiteSpace(availability)
+                    ? availability + "\n\nЭлемент интерфейса не найден через UI Automation."
+                    : "Не удалось найти подходящий элемент интерфейса.\n\n" +
+                      "Приложение может быть свёрнуто, элемент может быть скрыт " +
+                      "или приложение не предоставляет дерево UI Automation.";
 
                 ActivityText.Text = "Элемент не найден";
-                AIStatusText.Text = "Поиск завершён";
+                AIStatusText.Text = "Проверено состояние окна";
             }
-            else
             {
                 // Проверяем неоднозначные результаты.
                 if (results.Count > 1)
