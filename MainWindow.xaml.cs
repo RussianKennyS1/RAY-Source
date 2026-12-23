@@ -3136,7 +3136,7 @@ public partial class MainWindow : Window
             }
 
             scroll.Content = groups;
-            root.Children.Add(scroll);
+            body.Children.Add(scroll);
             return root;
         }
 
