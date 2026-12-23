@@ -837,17 +837,17 @@ public partial class MainWindow : Window
 
         bool asksToClose = Regex.IsMatch(
             target,
-            @"\\b(закрыть|закрой|закрытия|close)\\b",
+            @"\b(закрыть|закрой|закрытия|close)\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         bool mentionsTab = Regex.IsMatch(
             target,
-            @"\\bвкладк\\w*",
+            @"\bвкладк\w*",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         bool targetsNotepad = Regex.IsMatch(
             target,
-            @"\\b(блокнот\\w*|notepad)\\b",
+            @"\b(блокнот\w*|notepad)\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         if (!asksToClose || !mentionsTab || !targetsNotepad)
@@ -855,14 +855,14 @@ public partial class MainWindow : Window
 
         Match match = Regex.Match(
             target,
-            @"вкладк\\w*\\s+(.+?)\\s+(?:в|из)\\s+(?:блокнот\\w*|notepad)\\b",
+            @"вкладк\w*\s+(.+?)\s+(?:в|из)\s+(?:блокнот\w*|notepad)\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         if (!match.Success)
             return false;
 
         tabName = match.Groups[1].Value.Trim(
-            ' ', '\\t', '\\r', '\\n', ',', '.', '!', '?', '"', '\\'');
+            ' ', '\t', '\r', '\n', ',', '.', '!', '?', '"', '\'');
 
         return !string.IsNullOrWhiteSpace(tabName);
     }
