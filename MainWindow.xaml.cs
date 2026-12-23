@@ -15,6 +15,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Diagnostics;
 using System.IO;
+using Microsoft.Win32;
 using System.Text.Json;
 
 namespace RAY;
@@ -60,6 +61,7 @@ public partial class MainWindow : Window
     private bool _isVoiceBusy;
     private bool _isVoiceSessionActive;
     private string _dictationBaseText = "";
+    private readonly List<string> _pendingAttachments = new();
     private readonly List<Border> _audioBars = new();
     private float _audioLevelTarget;
     private float _audioLevelCurrent;
@@ -2677,6 +2679,177 @@ public partial class MainWindow : Window
         await SendMessageAsync();
     }
 
+    private void AttachButton_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu
+        {
+            Background = new SolidColorBrush(Color.FromRgb(25, 25, 25)),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(55, 55, 55)),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(5)
+        };
+
+        AddAttachmentMenuItem(menu, "Прикрепить файл", "Все файлы|*.*");
+        AddAttachmentMenuItem(menu, "Добавить изображение", "Изображения|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp");
+        AddAttachmentMenuItem(menu, "Добавить видео", "Видео|*.mp4;*.mkv;*.avi;*.mov;*.webm");
+
+        menu.PlacementTarget = sender as UIElement;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+        menu.IsOpen = true;
+    }
+
+    private void AddAttachmentMenuItem(ContextMenu menu, string title, string filter)
+    {
+        var item = new MenuItem
+        {
+            Header = title,
+            Foreground = Brushes.White,
+            Background = Brushes.Transparent,
+            Padding = new Thickness(12, 8, 24, 8)
+        };
+        item.Click += (_, _) =>
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = title,
+                Filter = filter + "|Все файлы|*.*",
+                Multiselect = true,
+                CheckFileExists = true
+            };
+
+            if (dialog.ShowDialog(this) == true)
+                AddAttachments(dialog.FileNames);
+        };
+        menu.Items.Add(item);
+    }
+
+    private void MessageInput_DragOver(object sender, DragEventArgs e)
+    {
+        bool hasFiles = e.Data.GetDataPresent(DataFormats.FileDrop);
+        e.Effects = hasFiles ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void MessageInput_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+            AddAttachments(files);
+
+        e.Handled = true;
+    }
+
+    private void AddAttachments(IEnumerable<string> paths)
+    {
+        foreach (string path in paths)
+        {
+            if (File.Exists(path) && !_pendingAttachments.Contains(path, StringComparer.OrdinalIgnoreCase))
+                _pendingAttachments.Add(path);
+        }
+
+        RefreshAttachmentPanel();
+    }
+
+    private void RefreshAttachmentPanel()
+    {
+        AttachmentPanel.Children.Clear();
+        AttachmentPanel.Visibility = _pendingAttachments.Count == 0
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        foreach (string path in _pendingAttachments.ToList())
+        {
+            var chip = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(38, 38, 38)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(65, 65, 65)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(8, 5, 6, 5),
+                Margin = new Thickness(0, 0, 7, 5),
+                MaxWidth = 260
+            };
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock
+            {
+                Text = "📎 " + Path.GetFileName(path),
+                Foreground = Brushes.White,
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 205,
+                ToolTip = path
+            });
+
+            var remove = new Button
+            {
+                Content = "×",
+                Width = 20,
+                Height = 20,
+                Margin = new Thickness(7, 0, 0, 0),
+                Padding = new Thickness(0),
+                Background = Brushes.Transparent,
+                Foreground = new SolidColorBrush(Color.FromRgb(165, 165, 165)),
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                ToolTip = "Убрать вложение"
+            };
+            remove.Click += (_, _) =>
+            {
+                _pendingAttachments.Remove(path);
+                RefreshAttachmentPanel();
+            };
+            row.Children.Add(remove);
+            chip.Child = row;
+            AttachmentPanel.Children.Add(chip);
+        }
+    }
+
+    private string BuildAttachmentPrompt(string message)
+    {
+        if (_pendingAttachments.Count == 0)
+            return message;
+
+        var result = new StringBuilder(message);
+        result.AppendLine();
+        result.AppendLine();
+        result.AppendLine("ПРИКРЕПЛЁННЫЕ ФАЙЛЫ:");
+
+        foreach (string path in _pendingAttachments)
+        {
+            result.AppendLine($"- {Path.GetFileName(path)} (локальный путь: {path})");
+
+            string extension = Path.GetExtension(path).ToLowerInvariant();
+            if (extension is ".txt" or ".md" or ".csv" or ".json" or ".xml" or ".log")
+            {
+                try
+                {
+                    string content = File.ReadAllText(path);
+                    if (content.Length > 20000)
+                        content = content[..20000] + Environment.NewLine + "[Файл обрезан до 20 000 символов]";
+
+                    result.AppendLine("Содержимое текстового файла:");
+                    result.AppendLine(content);
+                }
+                catch (Exception ex)
+                {
+                    result.AppendLine($"Не удалось прочитать текст файла: {ex.Message}");
+                }
+            }
+            else if (extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp")
+            {
+                result.AppendLine("Это изображение. Текущая текстовая модель не получает его пиксели автоматически.");
+            }
+            else if (extension is ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm")
+            {
+                result.AppendLine("Это видео. Для анализа видеоряда потребуется отдельная обработка кадров.");
+            }
+        }
+
+        return result.ToString();
+    }
+
     private void MessageInput_TextChanged(
         object sender,
         TextChangedEventArgs e)
@@ -2743,8 +2916,15 @@ public partial class MainWindow : Window
 
         string message = messageOverride ?? MessageInput.Text.Trim();
 
-        if (string.IsNullOrWhiteSpace(message))
+        if (string.IsNullOrWhiteSpace(message) && _pendingAttachments.Count == 0)
             return;
+
+        if (_pendingAttachments.Count > 0)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+                message = "Проанализируй прикреплённые файлы.";
+            message = BuildAttachmentPrompt(message);
+        }
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -2794,6 +2974,8 @@ public partial class MainWindow : Window
 
         AddMessage("ВЫ", message, true);
 
+        _pendingAttachments.Clear();
+        RefreshAttachmentPanel();
         MessageInput.Clear();
 
         _isGenerating = true;
