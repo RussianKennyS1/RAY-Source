@@ -522,8 +522,8 @@ public partial class MainWindow : Window
         }
 
         // A quiet dotted baseline remains visible when nobody is speaking.
-        double height = 2.2 + _audioLevelCurrent * 32.8;
-        _audioBars[0].Height = Math.Clamp(height, 2.2, 35);
+        double height = 1.5 + _audioLevelCurrent * 42.5;
+        _audioBars[0].Height = Math.Clamp(height, 1.5, 44);
         _audioBars[0].Opacity =
             0.45 + Math.Clamp(_audioLevelCurrent, 0f, 1f) * 0.55;
     }
