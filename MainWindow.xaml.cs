@@ -2808,109 +2808,274 @@ public partial class MainWindow : Window
 
     private void RefreshAttachmentPanel()
     {
-        AttachmentPanel.Children.Clear();
         AttachmentScroller.Visibility = _pendingAttachments.Count == 0
             ? Visibility.Collapsed
             : Visibility.Visible;
 
-        foreach (string path in _pendingAttachments.ToList())
+        int count = _pendingAttachments.Count;
+        AttachmentSummaryText.Text = $"Вложений: {count}";
+        AttachmentManageButton.ToolTip = $"Управление вложениями ({count})";
+    }
+
+    private void ManageAttachments_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingAttachments.Count == 0)
+            return;
+
+        var manager = new Window
         {
-            string extension = Path.GetExtension(path).ToLowerInvariant();
-            bool isImage = extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp";
-            bool isVideo = extension is ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm";
-            bool isMedia = isImage || isVideo;
+            Title = "Вложения сообщения",
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Width = 820,
+            Height = 640,
+            MinWidth = 680,
+            MinHeight = 480,
+            Background = new SolidColorBrush(Color.FromRgb(15, 15, 15)),
+            Foreground = Brushes.White,
+            FontFamily = new FontFamily("Segoe UI"),
+            WindowStyle = WindowStyle.SingleBorderWindow,
+            ResizeMode = ResizeMode.CanResize
+        };
 
-            var chip = new Border
+        Button MakeButton(string text, bool primary = false)
+        {
+            return new Button
             {
-                Width = 190,
-                Height = 54,
-                Background = new SolidColorBrush(Color.FromRgb(29, 29, 29)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(57, 57, 57)),
+                Content = text,
+                Padding = new Thickness(15, 8, 15, 8),
+                Margin = new Thickness(5, 0, 0, 0),
+                Background = new SolidColorBrush(primary
+                    ? Color.FromRgb(225, 225, 225)
+                    : Color.FromRgb(42, 42, 42)),
+                Foreground = new SolidColorBrush(primary
+                    ? Color.FromRgb(20, 20, 20)
+                    : Color.FromRgb(225, 225, 225)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(65, 65, 65)),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(9),
-                Padding = new Thickness(5),
-                Margin = new Thickness(0, 0, 7, 0),
-                ClipToBounds = true
-            };
-
-            var layout = new Grid();
-            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
-            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
-
-            var thumbnail = new Border
-            {
-                Width = 42,
-                Height = 42,
-                CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromRgb(18, 18, 18)),
-                ClipToBounds = true,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            if (isMedia)
-                thumbnail.Child = CreateAttachmentPreview(path);
-            else
-                thumbnail.Child = new TextBlock
-                {
-                    Text = GetAttachmentGlyph(extension),
-                    FontSize = 10,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = new SolidColorBrush(Color.FromRgb(175, 175, 175)),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-
-            layout.Children.Add(thumbnail);
-
-            var details = new StackPanel
-            {
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 3, 0)
-            };
-            details.Children.Add(new TextBlock
-            {
-                Text = Path.GetFileName(path),
-                Foreground = Brushes.White,
-                FontSize = 10,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                ToolTip = path
-            });
-            details.Children.Add(new TextBlock
-            {
-                Text = isImage ? "Изображение" : isVideo ? "Видео" : (string.IsNullOrEmpty(extension) ? "Файл" : extension.TrimStart('.').ToUpperInvariant() + " · Файл"),
-                Foreground = new SolidColorBrush(Color.FromRgb(130, 130, 130)),
-                FontSize = 9,
-                Margin = new Thickness(0, 3, 0, 0)
-            });
-            Grid.SetColumn(details, 1);
-            layout.Children.Add(details);
-
-            var remove = new Button
-            {
-                Content = "×",
-                Width = 20,
-                Height = 20,
-                Padding = new Thickness(0),
-                Background = Brushes.Transparent,
-                Foreground = new SolidColorBrush(Color.FromRgb(150, 150, 150)),
-                BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand,
-                FocusVisualStyle = null,
-                VerticalAlignment = VerticalAlignment.Top,
-                ToolTip = "Убрать вложение"
+                FontSize = 12,
+                FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal
             };
-            remove.Click += (_, _) =>
-            {
-                _pendingAttachments.Remove(path);
-                RefreshAttachmentPanel();
-            };
-            Grid.SetColumn(remove, 2);
-            layout.Children.Add(remove);
-
-            chip.Child = layout;
-            AttachmentPanel.Children.Add(chip);
         }
+
+        FrameworkElement BuildContent()
+        {
+            var root = new DockPanel { Margin = new Thickness(20) };
+
+            var header = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
+            header.Children.Add(new TextBlock
+            {
+                Text = "Вложения",
+                FontSize = 21,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White
+            });
+            header.Children.Add(new TextBlock
+            {
+                Text = $"Подготовлено файлов: {_pendingAttachments.Count}. Удаляй ненужные, всё остальное отправится вместе с сообщением.",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(145, 145, 145)),
+                Margin = new Thickness(0, 5, 0, 0)
+            });
+            DockPanel.SetDock(header, Dock.Top);
+            root.Children.Add(header);
+
+            var footer = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 15, 0, 0) };
+            var clearButton = MakeButton("Очистить всё");
+            clearButton.Foreground = new SolidColorBrush(Color.FromRgb(225, 115, 115));
+            clearButton.Click += (_, _) =>
+            {
+                _pendingAttachments.Clear();
+                RefreshAttachmentPanel();
+                manager.Close();
+            };
+            DockPanel.SetDock(clearButton, Dock.Left);
+            footer.Children.Add(clearButton);
+
+            var closeButton = MakeButton("Готово", true);
+            closeButton.Click += (_, _) => manager.Close();
+            DockPanel.SetDock(closeButton, Dock.Right);
+            footer.Children.Add(closeButton);
+
+            DockPanel.SetDock(footer, Dock.Bottom);
+            root.Children.Add(footer);
+
+            var scroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                CanContentScroll = true
+            };
+            var groups = new StackPanel();
+
+            void AddSection(string title, List<string> paths, string emptyText)
+            {
+                if (paths.Count == 0)
+                    return;
+
+                var section = new StackPanel { Margin = new Thickness(0, 0, 0, 17) };
+                section.Children.Add(new TextBlock
+                {
+                    Text = $"{title}  ·  {paths.Count}",
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(185, 185, 185)),
+                    Margin = new Thickness(1, 0, 0, 9)
+                });
+
+                var cards = new WrapPanel { Orientation = Orientation.Horizontal };
+                foreach (string path in paths)
+                {
+                    string extension = Path.GetExtension(path).ToLowerInvariant();
+                    bool isImage = extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp";
+                    bool isVideo = extension is ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm";
+
+                    var card = new Border
+                    {
+                        Width = 365,
+                        Height = 76,
+                        Margin = new Thickness(0, 0, 10, 9),
+                        Padding = new Thickness(9),
+                        Background = new SolidColorBrush(Color.FromRgb(29, 29, 29)),
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(55, 55, 55)),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(10)
+                    };
+
+                    var layout = new Grid();
+                    layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(50) });
+                    layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+
+                    var preview = new Border
+                    {
+                        Width = 48,
+                        Height = 48,
+                        CornerRadius = new CornerRadius(7),
+                        Background = new SolidColorBrush(Color.FromRgb(17, 17, 17)),
+                        ClipToBounds = true,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+
+                    if (isImage)
+                    {
+                        preview.Child = CreateAttachmentPreview(path);
+                    }
+                    else
+                    {
+                        preview.Child = new TextBlock
+                        {
+                            Text = isVideo ? "▶" : GetAttachmentGlyph(extension),
+                            FontSize = isVideo ? 19 : 10,
+                            FontWeight = FontWeights.SemiBold,
+                            Foreground = new SolidColorBrush(Color.FromRgb(185, 185, 185)),
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                    }
+
+                    layout.Children.Add(preview);
+
+                    var details = new StackPanel
+                    {
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(10, 0, 5, 0)
+                    };
+                    details.Children.Add(new TextBlock
+                    {
+                        Text = Path.GetFileName(path),
+                        FontSize = 11,
+                        Foreground = Brushes.White,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        ToolTip = path
+                    });
+
+                    string sizeText;
+                    try
+                    {
+                        long bytes = new FileInfo(path).Length;
+                        sizeText = bytes >= 1024L * 1024L
+                            ? $"{bytes / 1024d / 1024d:0.0} МБ"
+                            : bytes >= 1024L
+                                ? $"{bytes / 1024d:0} КБ"
+                                : $"{bytes} Б";
+                    }
+                    catch { sizeText = "Размер неизвестен"; }
+
+                    details.Children.Add(new TextBlock
+                    {
+                        Text = (isImage ? "Изображение" : isVideo ? "Видео" : "Файл") + $"  ·  {sizeText}",
+                        FontSize = 9,
+                        Foreground = new SolidColorBrush(Color.FromRgb(135, 135, 135)),
+                        Margin = new Thickness(0, 4, 0, 0)
+                    });
+                    Grid.SetColumn(details, 1);
+                    layout.Children.Add(details);
+
+                    var remove = new Button
+                    {
+                        Content = "×",
+                        Width = 26,
+                        Height = 26,
+                        Padding = new Thickness(0),
+                        Background = Brushes.Transparent,
+                        Foreground = new SolidColorBrush(Color.FromRgb(155, 155, 155)),
+                        BorderThickness = new Thickness(0),
+                        FontSize = 19,
+                        Cursor = Cursors.Hand,
+                        ToolTip = "Убрать вложение",
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    remove.Click += (_, _) =>
+                    {
+                        _pendingAttachments.Remove(path);
+                        RefreshAttachmentPanel();
+                        manager.Content = BuildContent();
+                        if (_pendingAttachments.Count == 0)
+                            manager.Close();
+                    };
+                    Grid.SetColumn(remove, 2);
+                    layout.Children.Add(remove);
+
+                    card.Child = layout;
+                    cards.Children.Add(card);
+                }
+
+                section.Children.Add(cards);
+                groups.Children.Add(section);
+            }
+
+            var existing = _pendingAttachments.Where(File.Exists).ToList();
+            var images = existing.Where(p => new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp" }
+                .Contains(Path.GetExtension(p).ToLowerInvariant())).ToList();
+            var videos = existing.Where(p => new[] { ".mp4", ".mkv", ".avi", ".mov", ".webm" }
+                .Contains(Path.GetExtension(p).ToLowerInvariant())).ToList();
+            var media = images.Concat(videos).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var files = existing.Where(p => !media.Contains(p)).ToList();
+
+            AddSection("ИЗОБРАЖЕНИЯ", images, "Нет изображений");
+            AddSection("ВИДЕО", videos, "Нет видео");
+            AddSection("ФАЙЛЫ", files, "Нет файлов");
+
+            if (groups.Children.Count == 0)
+            {
+                groups.Children.Add(new TextBlock
+                {
+                    Text = "Вложения не найдены. Возможно, исходные файлы были перемещены или удалены.",
+                    Foreground = new SolidColorBrush(Color.FromRgb(145, 145, 145)),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(2, 8, 2, 0)
+                });
+            }
+
+            scroll.Content = groups;
+            root.Children.Add(scroll);
+            return root;
+        }
+
+        manager.Content = BuildContent();
+        manager.ShowDialog();
     }
 
     private static string GetAttachmentGlyph(string extension)
