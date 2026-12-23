@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -58,8 +57,7 @@ public sealed class VisualElementFinderService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var relevantWindows = restrictToWindows?
-                .Where(window =>
+            var relevantWindows = restrictToWindows?.Where(window =>
                     window.IsVisible &&
                     !window.IsMinimized &&
                     Intersects(
@@ -131,7 +129,7 @@ public sealed class VisualElementFinderService
                 image,
                 cancellationToken);
 
-            var parsed = ParseResponse(response, monitor.Index, monitor.Width, monitor.Height);
+            var parsed = ParseResponse(response, monitor.Width, monitor.Height);
             if (parsed == null || parsed.Confidence < 0.65)
                 continue;
 
@@ -171,7 +169,6 @@ public sealed class VisualElementFinderService
 
     private static ParsedVisualTarget? ParseResponse(
         string response,
-        int monitorIndex,
         int imageWidth,
         int imageHeight)
     {
