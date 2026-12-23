@@ -117,18 +117,26 @@ public sealed class UIElementFinderService
 
         // Сначала перечисляем только верхнеуровневые окна без обхода UI-деревьев.
         // Полное дерево сканируем исключительно у окон, подходящих под запрос.
-        var candidateWindows = _automationService.GetOpenWindows(collectElements: false)
+        var availableWindows = _automationService.GetOpenWindows(collectElements: false)
             .Where(window =>
                 !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
                 !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
-            // Если приложение не названо, ищем в активном окне,
-            // а не обходим UI-деревья всех приложений на компьютере.
-            .Where(window => parsed.Application != null || window.IsForeground)
+            .Where(window => window.IsVisible && !window.IsMinimized)
             .Where(window => ApplicationMatches(
                 Normalize(window.Title),
                 window.ProcessId,
                 parsed.Application))
             .ToList();
+
+        // Если приложение не указано, берём активное окно. Если активным
+        // оказалось само окно R.A.Y., выбираем первое доступное окно за ним.
+        var candidateWindows = parsed.Application != null
+            ? availableWindows
+            : new List<UIWindowInfo>
+            {
+                availableWindows.FirstOrDefault(window => window.IsForeground)
+                    ?? availableWindows.FirstOrDefault()
+            }.Where(window => window != null).ToList();
 
         var results = new List<UIElementSearchResult>();
 
