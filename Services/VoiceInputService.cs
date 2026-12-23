@@ -200,22 +200,12 @@ public sealed class VoiceInputService : IDisposable
 
             StatusChanged?.Invoke(
                 $"Whisper Runtime: {runtime}");
-            // Bilingual context without biasing decoding toward Russian.
-            const string initialPrompt =
-                "Bilingual Russian-English speech with frequent code-switching. " +
-                "The speaker may switch languages within one sentence. " +
-                "Transcribe Russian words in Cyrillic and English words in their original English spelling. " +
-                "Do not translate, transliterate, or replace English words with Russian phonetic spellings. " +
-                "Preserve product names, application names, commands, abbreviations, and technical terms. " +
-                "Common terms: R.A.Y., Windows 11, Steam, Discord, Visual Studio, Visual Studio Code, " +
-                "Chrome, Edge, PowerShell, Task Manager, File Explorer, NVIDIA, LM Studio, Whisper, " +
-                "ComfyUI, CUDA, GitHub, Git, OpenAI, Qwen, ChatGPT, Xbox, UI Automation, " +
-                "OCR, GPU, CPU, VRAM, API, .NET, WPF.";
-
+            // Let Whisper detect the dominant spoken language from the audio.
+            // A bilingual English-heavy prompt biases the decoder and can make
+            // Russian sentences come back entirely in English.
             _processor = _factory.CreateBuilder()
                 .WithLanguage("auto")
-                .WithPrompt(initialPrompt)
-                .Build();
+                .Build();;
 
             StatusChanged?.Invoke(
                 "Whisper Small Multilingual успешно загружена.");
