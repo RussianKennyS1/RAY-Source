@@ -2130,22 +2130,22 @@ public partial class MainWindow : Window
             try
             {
                 ActivityText.Text = "Завершаю диктовку...";
-                AIStatusText.Text = "Обрабатываю последний фрагмент";
+                AIStatusText.Text = "Финально распознаю всю запись";
 
                 string finalText =
                     await _voiceInputService.StopRecordingAsync();
 
                 if (!string.IsNullOrWhiteSpace(finalText))
                 {
-                    // Показываем результат Whisper сразу. Не блокируем диктовку
-                    // ожиданием ответа локальной языковой модели.
+                    // После промежуточного текста Whisper повторно распознаёт
+                    // всю запись целиком, чтобы убрать ошибки склейки чанков.
                     MessageInput.Text = BuildDictationText(finalText);
                     MessageInput.CaretIndex = MessageInput.Text.Length;
 
                     AIStatusText.ToolTip =
                         $"WHISPER: {finalText}\n\n" +
                         $"Время записи: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
-                        $"Время распознавания: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с";
+                        $"Время финального распознавания всей записи: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с";
                 }
 
                 ActivityText.Text = "Диктовка завершена";
