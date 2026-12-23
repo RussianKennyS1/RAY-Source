@@ -720,6 +720,19 @@
                                 Click="VoiceChatButton_Click"
                                 ToolTip="Начать голосовой диалог"/>
 
+                        <ProgressBar x:Name="AudioLevelBar"
+                                     Grid.Column="3"
+                                     Width="88"
+                                     Height="4"
+                                     Maximum="1"
+                                     Value="0"
+                                     HorizontalAlignment="Right"
+                                     VerticalAlignment="Center"
+                                     Background="#303030"
+                                     Foreground="#35B7A4"
+                                     BorderThickness="0"
+                                     Visibility="Collapsed"/>
+
                         <Button x:Name="SendButton"
                                 Grid.Column="4"
                                 Width="40"
