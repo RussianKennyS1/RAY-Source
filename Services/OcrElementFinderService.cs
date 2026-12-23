@@ -86,14 +86,50 @@ public sealed class OcrElementFinderService
             return new List<OcrElementSearchResult>();
 
         var monitors = _capture.GetMonitors();
-        var results = new List<OcrElementSearchResult>();
+        var scanRegions = new List<OcrScanRegion>();
 
         foreach (var monitor in monitors)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            if (restrictToWindows == null)
+            {
+                scanRegions.Add(new OcrScanRegion(
+                    monitor.Index, monitor.X, monitor.Y,
+                    monitor.Width, monitor.Height));
+                continue;
+            }
+
+            foreach (var window in restrictToWindows.Where(window =>
+                window.IsVisible &&
+                !window.IsMinimized &&
+                window.X < monitor.X + monitor.Width &&
+                window.X + window.Width > monitor.X &&
+                window.Y < monitor.Y + monitor.Height &&
+                window.Y + window.Height > monitor.Y))
+            {
+                int left = (int)Math.Max(monitor.X, Math.Floor(window.X));
+                int top = (int)Math.Max(monitor.Y, Math.Floor(window.Y));
+                int right = (int)Math.Min(monitor.X + monitor.Width, Math.Ceiling(window.X + window.Width));
+                int bottom = (int)Math.Min(monitor.Y + monitor.Height, Math.Ceiling(window.Y + window.Height));
+
+                if (right > left && bottom > top)
+                {
+                    scanRegions.Add(new OcrScanRegion(
+                        monitor.Index, left, top, right - left, bottom - top));
+                }
+            }
+        }
+
+        var results = new List<OcrElementSearchResult>();
+
+        foreach (var region in scanRegions)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
             byte[] image = await Task.Run(
-                () => _capture.CaptureMonitorAsPng(monitor.Index),
+                () => _capture.CaptureRegionAsPng(
+                    region.X, region.Y, region.Width, region.Height),
                 cancellationToken);
 
             OcrResult recognized = await _ocr.RecognizeAsync(
@@ -106,8 +142,6 @@ public sealed class OcrElementFinderService
                 .ThenBy(word => word.X)
                 .ToList();
 
-            // Объединяем слова одной строки, чтобы искать фразы,
-            // а не только отдельные OCR-токены.
             var lines = new List<List<OcrWord>>();
             foreach (var word in words)
             {
@@ -130,23 +164,6 @@ public sealed class OcrElementFinderService
                 line.Sort((a, b) => a.X.CompareTo(b.X));
                 string lineText = Normalize(string.Join(" ", line.Select(w => w.Text)));
 
-                if (restrictToWindows != null && restrictToWindows.Count > 0)
-                {
-                    double absoluteCenterX = monitor.X + line.Average(w => w.X + w.Width / 2.0);
-                    double absoluteCenterY = monitor.Y + line.Average(w => w.Y + w.Height / 2.0);
-
-                    bool insideTargetWindow = restrictToWindows.Any(window =>
-                        window.IsVisible &&
-                        !window.IsMinimized &&
-                        absoluteCenterX >= window.X &&
-                        absoluteCenterX <= window.X + window.Width &&
-                        absoluteCenterY >= window.Y &&
-                        absoluteCenterY <= window.Y + window.Height);
-
-                    if (!insideTargetWindow)
-                        continue;
-                }
-
                 int matched = termGroups.Count(group =>
                     group.Any(term =>
                         lineText.Contains(term, StringComparison.OrdinalIgnoreCase)));
@@ -154,8 +171,6 @@ public sealed class OcrElementFinderService
                 if (matched == 0)
                     continue;
 
-                // Если запрос содержит несколько значимых слов, требуем
-                // совпадение большей части, чтобы не тыкать наугад.
                 int required = termGroups.Length == 1
                     ? 1
                     : Math.Max(1, (int)Math.Ceiling(termGroups.Length * 0.6));
@@ -182,9 +197,9 @@ public sealed class OcrElementFinderService
                 results.Add(new OcrElementSearchResult
                 {
                     Text = string.Join(" ", matchedWords.OrderBy(w => w.X).Select(w => w.Text)),
-                    MonitorIndex = monitor.Index,
-                    X = monitor.X + left,
-                    Y = monitor.Y + top,
+                    MonitorIndex = region.MonitorIndex,
+                    X = region.X + left,
+                    Y = region.Y + top,
                     Width = Math.Max(1, right - left),
                     Height = Math.Max(1, bottom - top),
                     Confidence = confidence,
@@ -198,6 +213,8 @@ public sealed class OcrElementFinderService
             .Take(maxResults)
             .ToList();
     }
+
+    private sealed record OcrScanRegion(int MonitorIndex, int X, int Y, int Width, int Height);
 
     public static string FormatResults(
         string query,
