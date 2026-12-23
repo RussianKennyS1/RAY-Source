@@ -89,10 +89,14 @@ public sealed class VisualElementFinderService
                 {windowContext}
 
                 Координаты в ответе должны быть ПИКСЕЛЯМИ относительно ЛЕВОГО ВЕРХНЕГО УГЛА
-                данного изображения монитора. Размер изображения: {monitor.Width} x {monitor.Height}.
+                данного изображения монитора. Используй НОРМАЛИЗОВАННЫЕ координаты от 0 до 1000:
+                x=0 — левый край, x=1000 — правый край; y=0 — верх, y=1000 — низ.
+                width и height также задавай в этой шкале. Не возвращай пиксели.
+                Размер исходного изображения монитора: {monitor.Width} x {monitor.Height}.
+                Изображение могло быть уменьшено перед отправкой, поэтому используй только шкалу 0..1000.
                 Если указан прямоугольник окна, выбранная область обязана находиться внутри него.
-                Для координат окна используй виртуальные координаты рабочего стола, а затем вычти
-                начало монитора X={monitor.X}, Y={monitor.Y}, чтобы получить локальные координаты изображения.
+                Окно задано в виртуальных координатах рабочего стола. Учитывай начало монитора
+                X={monitor.X}, Y={monitor.Y}, когда определяешь, где окно находится на снимке.
 
                 Верни только один JSON-объект без Markdown и без пояснений:
                 {{
@@ -101,8 +105,8 @@ public sealed class VisualElementFinderService
                   "targetType": "button|icon|tab|menu|other",
                   "x": 0,
                   "y": 0,
-                  "width": 1,
-                  "height": 1,
+                  "width": 10,
+                  "height": 10,
                   "confidence": 0.0,
                   "reason": "почему считаешь, что это нужный элемент"
                 }}
@@ -129,16 +133,22 @@ public sealed class VisualElementFinderService
                 image,
                 cancellationToken);
 
-            var parsed = ParseResponse(response, monitor.Width, monitor.Height);
+            var parsed = ParseResponse(response);
             if (parsed == null || parsed.Confidence < 0.65)
                 continue;
 
-            int absoluteX = monitor.X + parsed.X;
-            int absoluteY = monitor.Y + parsed.Y;
+            // AIClient уменьшает большие снимки до 1600 px по длинной стороне.
+            // Нормализованные координаты 0..1000 не зависят от этого масштаба.
+            int localX = (int)Math.Round(parsed.X / 1000.0 * monitor.Width);
+            int localY = (int)Math.Round(parsed.Y / 1000.0 * monitor.Height);
+            int localRight = (int)Math.Round((parsed.X + parsed.Width) / 1000.0 * monitor.Width);
+            int localBottom = (int)Math.Round((parsed.Y + parsed.Height) / 1000.0 * monitor.Height);
+            int localWidth = Math.Max(1, localRight - localX);
+            int localHeight = Math.Max(1, localBottom - localY);
 
             if (relevantWindows != null &&
                 !relevantWindows.Any(window =>
-                    IsInside(parsed.X, parsed.Y, parsed.Width, parsed.Height,
+                    IsInside(localX, localY, localWidth, localHeight,
                         window.X - monitor.X,
                         window.Y - monitor.Y,
                         window.Width,
@@ -152,10 +162,10 @@ public sealed class VisualElementFinderService
                 Description = parsed.Description,
                 TargetType = parsed.TargetType,
                 MonitorIndex = monitor.Index,
-                X = absoluteX,
-                Y = absoluteY,
-                Width = parsed.Width,
-                Height = parsed.Height,
+                X = monitor.X + localX,
+                Y = monitor.Y + localY,
+                Width = localWidth,
+                Height = localHeight,
                 Confidence = parsed.Confidence,
                 Reason = parsed.Reason
             });
@@ -167,10 +177,7 @@ public sealed class VisualElementFinderService
             .ToList();
     }
 
-    private static ParsedVisualTarget? ParseResponse(
-        string response,
-        int imageWidth,
-        int imageHeight)
+    private static ParsedVisualTarget? ParseResponse(string response)
     {
         if (string.IsNullOrWhiteSpace(response))
             return null;
@@ -207,9 +214,9 @@ public sealed class VisualElementFinderService
             if (string.IsNullOrWhiteSpace(description) ||
                 width <= 0 || height <= 0 ||
                 x < 0 || y < 0 ||
-                x >= imageWidth || y >= imageHeight ||
-                x + width > imageWidth ||
-                y + height > imageHeight ||
+                x > 1000 || y > 1000 ||
+                x + width > 1000 ||
+                y + height > 1000 ||
                 confidence < 0 || confidence > 1)
                 return null;
 
