@@ -205,6 +205,23 @@ public sealed class UIElementFinderService
 
     public bool HasApplicationTarget(string query) => ParseQuery(query).Application != null;
 
+    public List<UIWindowInfo> FindApplicationWindows(string query)
+    {
+        var parsed = ParseQuery(query);
+        if (parsed.Application == null)
+            return new List<UIWindowInfo>();
+
+        return _automationService.GetOpenWindows()
+            .Where(window =>
+                !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
+                !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
+            .Where(window => ApplicationMatches(
+                Normalize(window.Title),
+                window.ProcessId,
+                parsed.Application))
+            .ToList();
+    }
+
     public string DescribeWindowAvailability(string query)
     {
         var parsed = ParseQuery(query);
