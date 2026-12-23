@@ -181,23 +181,25 @@
                                 IsHitTestVisible="False"/>
 
                             <ToggleButton
-                                HorizontalAlignment="Right"
-                                Width="32"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Stretch"
                                 Background="Transparent"
                                 BorderThickness="0"
                                 Focusable="False"
+                                Panel.ZIndex="2"
                                 IsChecked="{Binding IsDropDownOpen,
                                     RelativeSource={RelativeSource TemplatedParent},
                                     Mode=TwoWay}">
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="ToggleButton">
                                         <Border Background="Transparent"
-                                                CornerRadius="0,7,7,0">
+                                                CornerRadius="7">
                                             <Path Data="M 0 0 L 4 4 L 8 0"
                                                   Stroke="#929292"
                                                   StrokeThickness="1.5"
-                                                  HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center"/>
+                                                  HorizontalAlignment="Right"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,12,0"/>
                                         </Border>
                                     </ControlTemplate>
                                 </ToggleButton.Template>
@@ -749,14 +751,22 @@
                     BorderThickness="1"
                     CornerRadius="22"
                     Padding="12">
-                <Grid>
+                <Grid AllowDrop="True"
+                      PreviewDragOver="MessageInput_DragOver"
+                      PreviewDrop="MessageInput_Drop">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
+                    <WrapPanel x:Name="AttachmentPanel"
+                               Grid.Row="0"
+                               Margin="2,0,2,7"
+                               Visibility="Collapsed"/>
+
                     <TextBox x:Name="MessageInput"
-                             Grid.Row="0"
+                             Grid.Row="1"
                              Background="Transparent"
                              Foreground="#F2F2F2"
                              CaretBrush="White"
@@ -775,7 +785,7 @@
                              KeyDown="MessageInput_KeyDown"
                              TextChanged="MessageInput_TextChanged"/>
 
-                    <Grid Grid.Row="1" Margin="2,8,2,0">
+                    <Grid Grid.Row="2" Margin="2,8,2,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="40"/>
                             <ColumnDefinition Width="40"/>
@@ -788,7 +798,8 @@
                                 Style="{StaticResource InputIconButton}"
                                 Content="＋"
                                 FontSize="23"
-                                ToolTip="Дополнительные действия"/>
+                                Click="AttachButton_Click"
+                                ToolTip="Прикрепить файл, изображение или видео"/>
 
                         <Button x:Name="MicButton"
                                 Grid.Column="1"
