@@ -201,83 +201,146 @@ public partial class MainWindow : Window
         {
             new() { Id = -1, Name = "По умолчанию (Windows)" }
         };
-        inputOptions.AddRange(
-            VoiceInputService.GetAvailableInputDevices()
-                .Select(d => new AudioDeviceOption { Id = d.Id, Name = d.Name }));
+        inputOptions.AddRange(VoiceInputService.GetAvailableInputDevices()
+            .Select(d => new AudioDeviceOption { Id = d.Id, Name = d.Name }));
 
         var outputOptions = new List<AudioDeviceOption>
         {
             new() { Id = -1, Name = "По умолчанию (Windows)" }
         };
-        outputOptions.AddRange(
-            TextToSpeechService.GetAvailableOutputDevices()
-                .Select(d => new AudioDeviceOption { Id = d.Id, Name = d.Name }));
+        outputOptions.AddRange(TextToSpeechService.GetAvailableOutputDevices()
+            .Select(d => new AudioDeviceOption { Id = d.Id, Name = d.Name }));
 
-        var inputCombo = new ComboBox
-        {
-            ItemsSource = inputOptions,
-            DisplayMemberPath = nameof(AudioDeviceOption.Name),
-            SelectedValuePath = nameof(AudioDeviceOption.Id),
-            SelectedValue = _voiceInputService.SelectedDeviceNumber,
-            Height = 34,
-            Margin = new Thickness(0, 7, 0, 18),
-            Background = new SolidColorBrush(Color.FromRgb(37, 37, 37)),
-            Foreground = Brushes.White
-        };
+        var muted = new SolidColorBrush(Color.FromRgb(145, 145, 145));
+        var bright = new SolidColorBrush(Color.FromRgb(240, 240, 240));
+        var panelBrush = new SolidColorBrush(Color.FromRgb(27, 27, 27));
+        var borderBrush = new SolidColorBrush(Color.FromRgb(52, 52, 52));
 
-        var outputCombo = new ComboBox
-        {
-            ItemsSource = outputOptions,
-            DisplayMemberPath = nameof(AudioDeviceOption.Name),
-            SelectedValuePath = nameof(AudioDeviceOption.Id),
-            SelectedValue = _textToSpeechService.SelectedDeviceNumber,
-            Height = 34,
-            Margin = new Thickness(0, 7, 0, 18),
-            Background = new SolidColorBrush(Color.FromRgb(37, 37, 37)),
-            Foreground = Brushes.White
-        };
-
-        var saveButton = new Button
-        {
-            Content = "Сохранить",
-            Width = 120,
-            Height = 36,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Background = new SolidColorBrush(Color.FromRgb(38, 119, 217)),
-            Foreground = Brushes.White,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(14, 6, 14, 6)
-        };
-
-        var panel = new StackPanel { Margin = new Thickness(22) };
-        panel.Children.Add(new TextBlock
-        {
-            Text = "АУДИОУСТРОЙСТВА",
-            Foreground = new SolidColorBrush(Color.FromRgb(150, 150, 150)),
-            FontSize = 11,
-            FontWeight = FontWeights.Bold,
-            Margin = new Thickness(0, 0, 0, 18)
-        });
-        panel.Children.Add(new TextBlock { Text = "Микрофон", Foreground = Brushes.White });
-        panel.Children.Add(inputCombo);
-        panel.Children.Add(new TextBlock { Text = "Наушники / устройство вывода", Foreground = Brushes.White });
-        panel.Children.Add(outputCombo);
-        panel.Children.Add(saveButton);
+        var inputCombo = CreateAudioDeviceCombo(inputOptions, _voiceInputService.SelectedDeviceNumber);
+        var outputCombo = CreateAudioDeviceCombo(outputOptions, _textToSpeechService.SelectedDeviceNumber);
 
         var dialog = new Window
         {
             Title = "Настройки R.A.Y.",
-            Width = 430,
-            Height = 290,
+            Width = 520,
+            Height = 430,
             ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
-            Background = new SolidColorBrush(Color.FromRgb(25, 25, 25)),
-            Foreground = Brushes.White,
-            Content = panel
+            WindowStyle = WindowStyle.None,
+            Background = new SolidColorBrush(Color.FromRgb(17, 17, 17)),
+            Foreground = bright,
+            ShowInTaskbar = false
         };
 
-        saveButton.Click += (_, _) =>
+        var root = new Grid { Margin = new Thickness(22) };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 22) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var heading = new StackPanel();
+        heading.Children.Add(new TextBlock
+        {
+            Text = "НАСТРОЙКИ",
+            Foreground = muted,
+            FontSize = 10,
+            FontWeight = FontWeights.Bold
+        });
+        heading.Children.Add(new TextBlock
+        {
+            Text = "Аудиоустройства",
+            Foreground = bright,
+            FontSize = 22,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 5, 0, 0)
+        });
+        heading.Children.Add(new TextBlock
+        {
+            Text = "Выберите устройства, которые R.A.Y. будет использовать для общения.",
+            Foreground = muted,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 5, 12, 0)
+        });
+        header.Children.Add(heading);
+
+        var close = new Button
+        {
+            Content = "×",
+            Width = 32,
+            Height = 32,
+            FontSize = 21,
+            Foreground = muted,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand
+        };
+        close.Click += (_, _) => dialog.Close();
+        Grid.SetColumn(close, 1);
+        header.Children.Add(close);
+        header.MouseLeftButtonDown += (_, args) =>
+        {
+            if (args.ButtonState == MouseButtonState.Pressed)
+                dialog.DragMove();
+        };
+        Grid.SetRow(header, 0);
+        root.Children.Add(header);
+
+        var cards = new StackPanel();
+        cards.Children.Add(CreateAudioDeviceCard(
+            "МИКРОФОН",
+            "Устройство, с которого R.A.Y. будет распознавать вашу речь.",
+            "ВХОДНОЕ УСТРОЙСТВО",
+            inputCombo, panelBrush, borderBrush, muted, bright));
+        cards.Children.Add(CreateAudioDeviceCard(
+            "НАУШНИКИ ИЛИ КОЛОНКИ",
+            "Устройство, через которое будет воспроизводиться голос R.A.Y.",
+            "УСТРОЙСТВО ВЫВОДА",
+            outputCombo, panelBrush, borderBrush, muted, bright));
+        Grid.SetRow(cards, 1);
+        root.Children.Add(cards);
+
+        var footer = new Grid { Margin = new Thickness(0, 18, 0, 0) };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        footer.Children.Add(new TextBlock
+        {
+            Text = "Настройки сохраняются на этом компьютере.",
+            Foreground = muted,
+            FontSize = 10,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var cancel = new Button
+        {
+            Content = "Отмена",
+            Width = 88,
+            Height = 36,
+            Margin = new Thickness(0, 0, 8, 0),
+            Background = panelBrush,
+            Foreground = bright,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand
+        };
+        cancel.Click += (_, _) => dialog.Close();
+
+        var save = new Button
+        {
+            Content = "Сохранить",
+            Width = 112,
+            Height = 36,
+            Background = new SolidColorBrush(Color.FromRgb(229, 229, 229)),
+            Foreground = new SolidColorBrush(Color.FromRgb(18, 18, 18)),
+            BorderThickness = new Thickness(0),
+            FontWeight = FontWeights.SemiBold,
+            Cursor = Cursors.Hand
+        };
+        save.Click += (_, _) =>
         {
             _voiceInputService.SelectedDeviceNumber =
                 inputCombo.SelectedValue is int inputId ? inputId : -1;
@@ -287,8 +350,7 @@ public partial class MainWindow : Window
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(AudioSettingsPath)!);
-                File.WriteAllText(
-                    AudioSettingsPath,
+                File.WriteAllText(AudioSettingsPath,
                     JsonSerializer.Serialize(new AudioSettingsData
                     {
                         InputDeviceNumber = _voiceInputService.SelectedDeviceNumber,
@@ -297,20 +359,92 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                MessageBox.Show(
-                    this,
-                    $"Не удалось сохранить настройки аудио: {ex.Message}",
-                    "R.A.Y.",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                MessageBox.Show(dialog, $"Не удалось сохранить настройки аудио: {ex.Message}",
+                    "R.A.Y.", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             dialog.DialogResult = true;
             dialog.Close();
         };
+        actions.Children.Add(cancel);
+        actions.Children.Add(save);
+        Grid.SetColumn(actions, 1);
+        footer.Children.Add(actions);
+        Grid.SetRow(footer, 2);
+        root.Children.Add(footer);
 
+        dialog.Content = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(17, 17, 17)),
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Child = root
+        };
         dialog.ShowDialog();
+    }
+
+    private static ComboBox CreateAudioDeviceCombo(
+        List<AudioDeviceOption> options, int selectedDevice)
+    {
+        return new ComboBox
+        {
+            ItemsSource = options,
+            DisplayMemberPath = nameof(AudioDeviceOption.Name),
+            SelectedValuePath = nameof(AudioDeviceOption.Id),
+            SelectedValue = selectedDevice,
+            Height = 40,
+            Padding = new Thickness(11, 6, 8, 6),
+            FontSize = 12,
+            Background = new SolidColorBrush(Color.FromRgb(32, 32, 32)),
+            Foreground = new SolidColorBrush(Color.FromRgb(240, 240, 240)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(59, 59, 59)),
+            BorderThickness = new Thickness(1),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+    }
+
+    private static Border CreateAudioDeviceCard(
+        string title, string description, string fieldLabel, ComboBox combo,
+        Brush panelBrush, Brush borderBrush, Brush mutedBrush, Brush textBrush)
+    {
+        var content = new StackPanel();
+        content.Children.Add(new TextBlock
+        {
+            Text = title,
+            Foreground = textBrush,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = description,
+            Foreground = mutedBrush,
+            FontSize = 10,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 5, 0, 14)
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = fieldLabel,
+            Foreground = mutedBrush,
+            FontSize = 9,
+            FontWeight = FontWeights.Bold,
+            Margin = new Thickness(0, 0, 0, 6)
+        });
+        content.Children.Add(combo);
+
+        return new Border
+        {
+            Background = panelBrush,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(11),
+            Padding = new Thickness(15),
+            Margin = new Thickness(0, 0, 0, 12),
+            Child = content
+        };
     }
 
     private string BuildDictationText(string recognizedText)
