@@ -856,6 +856,14 @@ public sealed class VoiceInputService : IDisposable
             offset += frame.Length;
         }
 
+        // Обычная диктовка записывает и паузы до/после речи.
+        // Перед финальным проходом убираем только длинную тишину по краям,
+        // сохраняя небольшой запас, как в VAD непрерывного режима.
+        completeAudio = TrimRecordingSilence(completeAudio);
+
+        if (completeAudio.Length < SampleRate / 3)
+            return _committedText.Trim();
+
         float sum = 0f;
         foreach (float sample in completeAudio)
             sum += sample * sample;
@@ -893,6 +901,60 @@ public sealed class VoiceInputService : IDisposable
         return string.IsNullOrWhiteSpace(finalText)
             ? _committedText.Trim()
             : finalText;
+    }
+
+    private static float[] TrimRecordingSilence(float[] samples)
+    {
+        if (samples.Length == 0)
+            return samples;
+
+        const int frameMilliseconds = 20;
+        const float silenceThreshold = VadContinueThreshold;
+        const int keepBeforeMilliseconds = 400;
+        const int keepAfterMilliseconds = 300;
+
+        int frameSize = SampleRate * frameMilliseconds / 1000;
+        int firstSpeechSample = -1;
+        int lastSpeechSample = -1;
+
+        for (int start = 0; start < samples.Length; start += frameSize)
+        {
+            int count = Math.Min(frameSize, samples.Length - start);
+            double sum = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                double value = samples[start + i];
+                sum += value * value;
+            }
+
+            float rms = (float)Math.Sqrt(sum / count);
+            if (rms < silenceThreshold)
+                continue;
+
+            if (firstSpeechSample < 0)
+                firstSpeechSample = start;
+
+            lastSpeechSample = start + count;
+        }
+
+        // Если речь не обнаружена по порогу, не рискуем обрезать запись.
+        if (firstSpeechSample < 0 || lastSpeechSample <= firstSpeechSample)
+            return samples;
+
+        int paddingBefore = SampleRate * keepBeforeMilliseconds / 1000;
+        int paddingAfter = SampleRate * keepAfterMilliseconds / 1000;
+
+        int startSample = Math.Max(0, firstSpeechSample - paddingBefore);
+        int endSample = Math.Min(samples.Length, lastSpeechSample + paddingAfter);
+        int length = endSample - startSample;
+
+        if (length <= 0 || length >= samples.Length)
+            return samples;
+
+        var trimmed = new float[length];
+        Array.Copy(samples, startSample, trimmed, 0, length);
+        return trimmed;
     }
 
     public void Dispose()
