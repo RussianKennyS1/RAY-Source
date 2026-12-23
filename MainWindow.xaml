@@ -469,25 +469,39 @@
                                FontWeight="Bold"
                                Margin="12,20,0,8"/>
 
-                    <ListBox Grid.Row="4"
-                             x:Name="HistoryListBox"
-                             MinHeight="80"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             Foreground="#BDBDBD"
-                             SelectionChanged="HistoryListBox_SelectionChanged"
-                             ScrollViewer.VerticalScrollBarVisibility="Visible"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             ItemContainerStyle="{StaticResource HistoryItemStyle}">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Title}"
-                                           FontSize="12"
-                                           TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding Title}"/>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                    <ScrollViewer Grid.Row="4"
+                                  x:Name="HistoryScrollViewer"
+                                  VerticalScrollBarVisibility="Visible"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  CanContentScroll="True"
+                                  PanningMode="VerticalOnly">
+                        <ScrollViewer.Resources>
+                            <Style TargetType="{x:Type ScrollBar}">
+                                <Setter Property="Width" Value="10"/>
+                                <Setter Property="Background" Value="#171717"/>
+                                <Setter Property="Foreground" Value="#666666"/>
+                                <Setter Property="Margin" Value="3,0,0,0"/>
+                            </Style>
+                        </ScrollViewer.Resources>
+
+                        <ListBox x:Name="HistoryListBox"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="#BDBDBD"
+                                 SelectionChanged="HistoryListBox_SelectionChanged"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ItemContainerStyle="{StaticResource HistoryItemStyle}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Title}"
+                                               FontSize="12"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Title}"/>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </ScrollViewer>
 
                     <Grid Grid.Row="5" Margin="0,7,0,0">
                         <Grid.ColumnDefinitions>
