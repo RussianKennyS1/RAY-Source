@@ -124,18 +124,6 @@ public partial class MainWindow : Window
         _textToSpeechService = new TextToSpeechService();
         LoadAudioDeviceSettings();
 
-        _voiceInputService.TextUpdated += text =>
-        {
-            Dispatcher.InvokeAsync(() =>
-            {
-                if (_isRecording)
-                {
-                    MessageInput.Text = BuildDictationText(text);
-                    MessageInput.CaretIndex = MessageInput.Text.Length;
-                }
-            });
-        };
-
         _voiceInputService.StatusChanged += status =>
         {
             Dispatcher.InvokeAsync(() =>
@@ -2137,19 +2125,29 @@ public partial class MainWindow : Window
 
                 if (!string.IsNullOrWhiteSpace(finalText))
                 {
-                    // После промежуточного текста Whisper повторно распознаёт
-                    // всю запись целиком, чтобы убрать ошибки склейки чанков.
+                    string whisperText = finalText;
+
+                    ActivityText.Text = "Проверяю распознанный текст...";
+                    AIStatusText.Text = "Исправляю ошибки Whisper";
+
+                    var correctionTimer = Stopwatch.StartNew();
+                    finalText = await CorrectVoiceTranscriptSafelyAsync(
+                        whisperText);
+                    correctionTimer.Stop();
+
                     MessageInput.Text = BuildDictationText(finalText);
                     MessageInput.CaretIndex = MessageInput.Text.Length;
 
                     AIStatusText.ToolTip =
-                        $"WHISPER: {finalText}\n\n" +
+                        $"WHISPER: {whisperText}\n\n" +
+                        $"ГОТОВЫЙ ТЕКСТ: {finalText}\n\n" +
                         $"Время записи: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
-                        $"Время финального распознавания всей записи: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с";
+                        $"Время Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с\n" +
+                        $"Время коррекции: {correctionTimer.Elapsed.TotalSeconds:F2} с";
                 }
 
                 ActivityText.Text = "Диктовка завершена";
-                AIStatusText.Text = "Текст сохранён в поле ввода";
+                AIStatusText.Text = "Готовый текст вставлен в поле ввода";
             }
             catch (Exception ex)
             {
@@ -2210,14 +2208,14 @@ public partial class MainWindow : Window
 
         try
         {
-            ActivityText.Text = "Слушаю... Текст появится по мере распознавания.";
-            AIStatusText.Text = "Запускаю потоковую диктовку";
+            ActivityText.Text = "Слушаю... готовый текст появится после завершения диктовки.";
+            AIStatusText.Text = "Запускаю диктовку";
 
             await _voiceInputService.StartRecordingAsync();
 
             _isVoiceBusy = false;
             ActivityText.Text = "Диктую... Говори обычным голосом.";
-            AIStatusText.Text = "Whisper обновляет текст по мере обработки фрагментов";
+            AIStatusText.Text = "Запись идёт. Итоговый текст появится после остановки.";
         }
         catch (Exception ex)
         {
@@ -2309,20 +2307,26 @@ public partial class MainWindow : Window
                 if (string.IsNullOrWhiteSpace(recognizedText))
                     continue;
 
-                // Отправляем результат Whisper сразу. Qwen не должна задерживать
-                // голосовой диалог на дополнительный проход коррекции.
-                string finalText = recognizedText;
+                ActivityText.Text = "Проверяю распознанную фразу...";
+                AIStatusText.Text = "Исправляю ошибки Whisper";
+
+                var correctionTimer = Stopwatch.StartNew();
+                string finalText = await CorrectVoiceTranscriptSafelyAsync(
+                    recognizedText,
+                    token);
+                correctionTimer.Stop();
 
                 AIStatusText.ToolTip =
                     $"WHISPER: {recognizedText}\n\n" +
-                    $"ИТОГОВЫЙ ТЕКСТ: {finalText}\n\n" +
+                    $"ГОТОВЫЙ ТЕКСТ: {finalText}\n\n" +
                     $"Время записи и ожидания конца фразы: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
                     $"Время распознавания Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с\n" +
-                    $"Общее время этапа распознавания: {recognitionTimer.Elapsed.TotalSeconds:F2} с";
+                    $"Время коррекции: {correctionTimer.Elapsed.TotalSeconds:F2} с\n" +
+                    $"Общее время этапа распознавания и коррекции: {(recognitionTimer.Elapsed + correctionTimer.Elapsed).TotalSeconds:F2} с";
 
-                ActivityText.Text = "Речь распознана, отправляю запрос...";
+                ActivityText.Text = "Фраза готова, отправляю запрос...";
                 AIStatusText.Text =
-                    $"Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F1} с | текст проверен";
+                    $"Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F1} с | коррекция завершена";
 
                 var responseTimer = Stopwatch.StartNew();
 
