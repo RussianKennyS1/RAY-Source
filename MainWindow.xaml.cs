@@ -355,36 +355,49 @@ public partial class MainWindow : Window
                     }
                 }
 
-                if (!hasApplicationTarget || scopedWindows is { Count: > 0 })
+                if (!hasApplicationTarget)
                 {
-                    ActivityText.Text = "Резервный поиск OCR...";
+                    // Если приложение не названо, ищем в активном окне.
+                    // Само окно R.A.Y. исключаем, иначе помощник будет искать
+                    // кнопки в собственном чате вместо целевого приложения.
+                    var availableWindows = await Task.Run(
+                        () => _uiAutomationService.GetOpenWindows(collectElements: false)
+                            .Where(window =>
+                                window.IsVisible &&
+                                !window.IsMinimized &&
+                                !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
+                                !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
+                            .ToList(),
+                        cancellationToken);
+
+                    var activeWindow = availableWindows.FirstOrDefault(window => window.IsForeground)
+                        ?? availableWindows.FirstOrDefault();
+
+                    scopedWindows = activeWindow == null
+                        ? new List<UIWindowInfo>()
+                        : new List<UIWindowInfo> { activeWindow };
+                }
+
+                if (scopedWindows is { Count: > 0 })
+                {
+                    ActivityText.Text = "Резервный поиск OCR в выбранном окне...";
                     AIStatusText.Text = "R.A.Y. Vision / OCR";
 
                     var ocrResults = await _ocrElementFinderService.FindAsync(
                         command.Target,
                         10,
                         cancellationToken,
-                        hasApplicationTarget ? scopedWindows : null);
+                        scopedWindows);
 
-                    if (ocrResults.Count == 0 &&
-                        !RequiresVisualIconSearch(command.Target))
+                    if (ocrResults.Count == 0)
                     {
-                        responseMessage.Text =
-                            "UI Automation и OCR не нашли подходящий элемент. " +
-                            "Тяжёлый визуальный анализ пропущен, потому что запрос не указывает на графическую иконку. " +
-                            "Уточни название элемента или попроси найти именно значок/крестик.";
-                        ActivityText.Text = "Текстовый поиск завершён";
-                        AIStatusText.Text = "UI Automation + OCR";
-                    }
-                    else if (ocrResults.Count == 0)
-                    {
-                        ActivityText.Text = "Визуальный поиск иконок...";
+                        ActivityText.Text = "Визуальный поиск в пределах окна...";
                         AIStatusText.Text = "R.A.Y. Vision / Visual AI";
 
                         var visualResults = await _visualElementFinderService.FindAsync(
                             _selectedModel,
                             command.Target,
-                            hasApplicationTarget ? scopedWindows : null,
+                            scopedWindows,
                             5,
                             cancellationToken);
 
@@ -540,6 +553,14 @@ public partial class MainWindow : Window
                         AIStatusText.Text = "R.A.Y. Vision / OCR";
                     }
                 }
+                else if (!hasApplicationTarget)
+                {
+                    responseMessage.Text =
+                        "Не удалось определить целевое окно. Открой нужное приложение и повтори команду.";
+                    ActivityText.Text = "Целевое окно не найдено";
+                    AIStatusText.Text = "R.A.Y. Window Detection";
+                }
+
             }
             else
             {
