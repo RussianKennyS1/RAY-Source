@@ -28,10 +28,10 @@ public sealed class VoiceInputService : IDisposable
     private const int BufferMilliseconds = 100;
 
     // Пять секунд аудио на один запрос.
-    private const int ChunkSeconds = 5;
+    private const int ChunkSeconds = 8;
 
     // Одна секунда перекрытия между фрагментами.
-    private const int OverlapSeconds = 1;
+    private const int OverlapSeconds = 2;
 
     private const float MinimumAudioLevel = 0.006f;
 
@@ -200,20 +200,17 @@ public sealed class VoiceInputService : IDisposable
 
             StatusChanged?.Invoke(
                 $"Whisper Runtime: {runtime}");
-
+            // Bilingual context without biasing decoding toward Russian.
             const string initialPrompt =
-            "Русская разговорная речь с частыми английскими словами " +
-            "и переключением между русским и английским языками. " +
-            "Распознавай оба языка одновременно. " +
-            "Не переводи английские слова на русский. " +
-            "Сохраняй оригинальное написание английских слов, " +
-            "названий программ, команд и технологий. " +
-            "Правильно распознавай компьютерную терминологию. " +
-            "Возможные названия: R.A.Y., Windows 11, Steam, Discord, " +
-            "Visual Studio, Visual Studio Code, Chrome, Edge, " +
-            "PowerShell, Task Manager, File Explorer, NVIDIA, " +
-            "LM Studio, Whisper, ComfyUI, CUDA, GitHub, Git, " +
-            "OpenAI, Qwen, ChatGPT, Xbox, Microsoft.";
+                "Bilingual Russian-English speech with frequent code-switching. " +
+                "The speaker may switch languages within one sentence. " +
+                "Transcribe Russian words in Cyrillic and English words in their original English spelling. " +
+                "Do not translate, transliterate, or replace English words with Russian phonetic spellings. " +
+                "Preserve product names, application names, commands, abbreviations, and technical terms. " +
+                "Common terms: R.A.Y., Windows 11, Steam, Discord, Visual Studio, Visual Studio Code, " +
+                "Chrome, Edge, PowerShell, Task Manager, File Explorer, NVIDIA, LM Studio, Whisper, " +
+                "ComfyUI, CUDA, GitHub, Git, OpenAI, Qwen, ChatGPT, Xbox, UI Automation, " +
+                "OCR, GPU, CPU, VRAM, API, .NET, WPF.";
 
             _processor = _factory.CreateBuilder()
                 .WithLanguage("auto")
