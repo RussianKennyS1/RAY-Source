@@ -403,32 +403,27 @@
                 Background="#101010"
                 BorderBrush="#292929"
                 BorderThickness="0,0,1,0">
-            <DockPanel Margin="16">
-                <Border DockPanel.Dock="Bottom"
-                        Background="#191919"
-                        BorderBrush="#303030"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="12"
-                        Margin="0,15,0,5">
-                    <StackPanel>
-                        <TextBlock Text="R.A.Y. CORE"
-                                   Foreground="#E5E5E5"
-                                   FontWeight="Bold"
-                                   FontSize="11"/>
-                        <TextBlock Text="Система инициализирована"
-                                   Foreground="#A0A0A0"
-                                   FontSize="11"
-                                   Margin="0,6,0,0"/>
-                        <TextBlock Text="Версия 0.2.0"
-                                   Foreground="#737373"
-                                   FontSize="10"
-                                   Margin="0,5,0,0"/>
-                    </StackPanel>
-                </Border>
+            <Grid Margin="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="4,12,0,28">
+                <Grid Grid.Row="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="4,12,0,28">
                         <Border Width="43"
                                 Height="43"
                                 CornerRadius="12"
@@ -454,30 +449,35 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <TextBlock Text="WORKSPACE"
+                    <TextBlock Grid.Row="1"
+                               Text="WORKSPACE"
                                Foreground="#777777"
                                FontSize="10"
                                FontWeight="Bold"
                                Margin="12,0,0,10"/>
 
-                    <Button x:Name="NewChatButton"
+                    <Button Grid.Row="2"
+                            x:Name="NewChatButton"
                             Style="{StaticResource NavButton}"
                             Content="＋    Новый диалог"
                             Click="NewChatButton_Click"/>
 
-                    <TextBlock Text="ИСТОРИЯ ДИАЛОГОВ"
+                    <TextBlock Grid.Row="3"
+                               Text="ИСТОРИЯ ДИАЛОГОВ"
                                Foreground="#777777"
                                FontSize="10"
                                FontWeight="Bold"
                                Margin="12,20,0,8"/>
 
-                    <ListBox x:Name="HistoryListBox"
-                             Height="270"
+                    <ListBox Grid.Row="4"
+                             x:Name="HistoryListBox"
+                             MinHeight="80"
                              Background="Transparent"
                              BorderThickness="0"
                              Foreground="#BDBDBD"
                              SelectionChanged="HistoryListBox_SelectionChanged"
-                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             ScrollViewer.VerticalScrollBarVisibility="Visible"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              ItemContainerStyle="{StaticResource HistoryItemStyle}">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
@@ -489,7 +489,7 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
-                    <Grid Margin="0,7,0,0">
+                    <Grid Grid.Row="5" Margin="0,7,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
@@ -510,22 +510,47 @@
                                 Click="DeleteChatButton_Click"/>
                     </Grid>
 
-                    <TextBlock Text="SYSTEM"
+                    <TextBlock Grid.Row="6"
+                               Text="SYSTEM"
                                Foreground="#777777"
                                FontSize="10"
                                FontWeight="Bold"
                                Margin="12,24,0,10"/>
 
-                    <Button Style="{StaticResource NavButton}" Content="⌘    Инструменты"/>
+                    <Button Grid.Row="7" Style="{StaticResource NavButton}" Content="⌘    Инструменты"/>
 
-                    <Button x:Name="MemoryButton"
+                    <Button Grid.Row="8"
+                            x:Name="MemoryButton"
                             Style="{StaticResource NavButton}"
                             Content="◉    Память R.A.Y."
                             Click="MemoryButton_Click"/>
 
-                    <Button Style="{StaticResource NavButton}" Content="⚙    Настройки"/>
-                </StackPanel>
-            </DockPanel>
+                    <Button Grid.Row="9" Style="{StaticResource NavButton}" Content="⚙    Настройки"/>
+                </Grid>
+
+                <Border Grid.Row="1"
+                        Background="#191919"
+                        BorderBrush="#303030"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="12"
+                        Margin="0,15,0,5">
+                    <StackPanel>
+                        <TextBlock Text="R.A.Y. CORE"
+                                   Foreground="#E5E5E5"
+                                   FontWeight="Bold"
+                                   FontSize="11"/>
+                        <TextBlock Text="Система инициализирована"
+                                   Foreground="#A0A0A0"
+                                   FontSize="11"
+                                   Margin="0,6,0,0"/>
+                        <TextBlock Text="Версия 0.2.0"
+                                   Foreground="#737373"
+                                   FontSize="10"
+                                   Margin="0,5,0,0"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Border>
 
         <!-- CENTER -->
@@ -720,18 +745,14 @@
                                 Click="VoiceChatButton_Click"
                                 ToolTip="Начать голосовой диалог"/>
 
-                        <ProgressBar x:Name="AudioLevelBar"
-                                     Grid.Column="3"
-                                     Width="88"
-                                     Height="4"
-                                     Maximum="1"
-                                     Value="0"
-                                     HorizontalAlignment="Right"
-                                     VerticalAlignment="Center"
-                                     Background="#303030"
-                                     Foreground="#35B7A4"
-                                     BorderThickness="0"
-                                     Visibility="Collapsed"/>
+                        <Grid x:Name="AudioVisualizerGrid"
+                              Grid.Column="3"
+                              Height="38"
+                              MinWidth="120"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Center"
+                              ClipToBounds="True"
+                              Visibility="Collapsed"/>
 
                         <Button x:Name="SendButton"
                                 Grid.Column="4"
