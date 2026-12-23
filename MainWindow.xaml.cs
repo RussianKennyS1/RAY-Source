@@ -3663,7 +3663,7 @@ public partial class MainWindow : Window
     // ДОБАВЛЕНИЕ СООБЩЕНИЙ В ИНТЕРФЕЙС
     // ---------------------------------------------------------
 
-    private TextBlock AddMessage(
+    private TextBox AddMessage(
         string author,
         string message,
         bool isUser)
@@ -3702,17 +3702,27 @@ public partial class MainWindow : Window
             FontSize = 11
         };
 
-        var body = new TextBlock
+        // Read-only TextBox keeps the message selectable with the mouse
+        // and supports Ctrl+C / the standard Copy context-menu command.
+        var body = new TextBox
         {
             Text = message,
-
+            IsReadOnly = true,
+            IsReadOnlyCaretVisible = true,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
             Foreground = new SolidColorBrush(
                 (Color)ColorConverter.ConvertFromString("#F2F2F2")!),
-
             FontSize = 13,
-            TextWrapping = TextWrapping.Wrap,
             LineHeight = 20,
-            Margin = new Thickness(0, 8, 0, 0)
+            Margin = new Thickness(0, 8, 0, 0),
+            Cursor = Cursors.IBeam,
+            Focusable = true
         };
 
         content.Children.Add(title);
