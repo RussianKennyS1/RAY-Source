@@ -58,7 +58,14 @@ public partial class MainWindow : Window
     private bool _isVoiceSessionActive;
     private string _dictationBaseText = "";
     private readonly List<Border> _audioBars = new();
-    private int _audioVisualizerFrame;
+    private double _audioVisualizerPhase;
+    private float _audioLevelTarget;
+    private float _audioLevelCurrent;
+    private readonly System.Windows.Threading.DispatcherTimer _audioVisualizerTimer =
+        new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(30)
+        };
 
 
     // ---------------------------------------------------------
@@ -69,6 +76,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         InitializeAudioVisualizer();
+        _audioVisualizerTimer.Tick += AudioVisualizerTimer_Tick;
 
         _uiAutomationService = new UIAutomationService();
 
@@ -160,7 +168,7 @@ public partial class MainWindow : Window
 
     private void InitializeAudioVisualizer()
     {
-        const int barCount = 48;
+        const int barCount = 72;
 
         AudioVisualizerGrid.ColumnDefinitions.Clear();
         AudioVisualizerGrid.Children.Clear();
@@ -191,22 +199,37 @@ public partial class MainWindow : Window
         }
     }
 
+    // AudioLevelUpdated supplies the microphone volume. The timer animates
+    // the waveform between microphone callbacks so the bars flow smoothly.
     private void UpdateAudioVisualizer(float audioLevel)
+    {
+        _audioLevelTarget = Math.Clamp(audioLevel, 0f, 1f);
+    }
+
+    private void AudioVisualizerTimer_Tick(object? sender, EventArgs e)
     {
         if (_audioBars.Count == 0)
             return;
 
-        double level = Math.Clamp(audioLevel, 0f, 1f);
-        _audioVisualizerFrame++;
+        _audioLevelCurrent +=
+            (_audioLevelTarget - _audioLevelCurrent) * 0.32f;
+
+        _audioVisualizerPhase += 0.16;
 
         for (int i = 0; i < _audioBars.Count; i++)
         {
-            double wave = 0.25 +
-                0.75 * Math.Abs(Math.Sin(i * 0.58 + _audioVisualizerFrame * 0.32));
+            double position = i * 0.43;
+            double wave = 0.18 +
+                0.82 * (0.5 + 0.5 *
+                    Math.Sin(position - _audioVisualizerPhase));
 
-            double height = 3 + level * 33 * wave;
-            _audioBars[i].Height = Math.Clamp(height, 3, 36);
-            _audioBars[i].Opacity = 0.55 + level * 0.45;
+            // A small idle baseline keeps the waveform visible in silence.
+            double height = 3.5 +
+                _audioLevelCurrent * 33 * wave;
+
+            _audioBars[i].Height = Math.Clamp(height, 3.5, 37);
+            _audioBars[i].Opacity =
+                0.58 + Math.Clamp(_audioLevelCurrent, 0f, 1f) * 0.42;
         }
     }
 
@@ -1712,6 +1735,7 @@ public partial class MainWindow : Window
                 _isVoiceBusy = false;
 
                 UpdateAudioVisualizer(0);
+                _audioVisualizerTimer.Stop();
                 AudioVisualizerGrid.Visibility = Visibility.Collapsed;
 
                 MicButton.IsEnabled =
@@ -1749,6 +1773,7 @@ public partial class MainWindow : Window
         _dictationBaseText = MessageInput.Text;
         MessageInput.CaretIndex = MessageInput.Text.Length;
         UpdateAudioVisualizer(0);
+        _audioVisualizerTimer.Start();
         AudioVisualizerGrid.Visibility = Visibility.Visible;
 
         try
@@ -1768,6 +1793,7 @@ public partial class MainWindow : Window
             _isVoiceBusy = false;
 
             UpdateAudioVisualizer(0);
+            _audioVisualizerTimer.Stop();
             AudioVisualizerGrid.Visibility = Visibility.Collapsed;
 
             MicButton.Style =
