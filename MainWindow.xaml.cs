@@ -244,17 +244,83 @@ public partial class MainWindow : Window
         System.Windows.Shell.WindowChrome.SetWindowChrome(dialog,
             new System.Windows.Shell.WindowChrome
             {
-                CaptionHeight = 0,
+                CaptionHeight = 42,
                 ResizeBorderThickness = new Thickness(7),
                 GlassFrameThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(14),
                 UseAeroCaptionButtons = false
             });
 
-        var root = new Grid { Margin = new Thickness(18) };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var root = new Grid();
+
+        var windowClip = new RectangleGeometry
+        {
+            RadiusX = 14,
+            RadiusY = 14
+        };
+        root.Clip = windowClip;
+        root.SizeChanged += (_, _) =>
+        {
+            windowClip.Rect = new Rect(root.RenderSize);
+        };
+
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(42) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var titleBar = new Grid
+        {
+            Height = 42,
+            Background = new SolidColorBrush(Color.FromRgb(9, 9, 9))
+        };
+        titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        titleBar.Children.Add(new TextBlock
+        {
+            Text = "R.A.Y.  |  НАСТРОЙКИ",
+            Foreground = new SolidColorBrush(Color.FromRgb(170, 170, 170)),
+            FontSize = 10,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(17, 0, 0, 0)
+        });
+
+        var titleClose = new Button
+        {
+            Content = "×",
+            Width = 48,
+            Background = Brushes.Transparent,
+            Foreground = new SolidColorBrush(Color.FromRgb(180, 180, 180)),
+            BorderThickness = new Thickness(0),
+            FontSize = 18,
+            Cursor = Cursors.Hand,
+            Focusable = false
+        };
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(titleClose, true);
+        titleClose.Click += (_, _) => dialog.Close();
+        titleClose.MouseEnter += (_, _) =>
+        {
+            titleClose.Background = new SolidColorBrush(Color.FromRgb(190, 45, 45));
+            titleClose.Foreground = Brushes.White;
+        };
+        titleClose.MouseLeave += (_, _) =>
+        {
+            titleClose.Background = Brushes.Transparent;
+            titleClose.Foreground = new SolidColorBrush(Color.FromRgb(180, 180, 180));
+        };
+        Grid.SetColumn(titleClose, 1);
+        titleBar.Children.Add(titleClose);
+        titleBar.MouseLeftButtonDown += (_, args) =>
+        {
+            if (args.ButtonState == MouseButtonState.Pressed)
+                dialog.DragMove();
+        };
+        root.Children.Add(titleBar);
+
+        var body = new Grid { Margin = new Thickness(20) };
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var header = new Grid { Margin = new Thickness(0, 0, 0, 12) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -305,7 +371,7 @@ public partial class MainWindow : Window
                 dialog.DragMove();
         };
         Grid.SetRow(header, 0);
-        root.Children.Add(header);
+        body.Children.Add(header);
 
         var cards = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         cards.Children.Add(CreateAudioDeviceCard(
@@ -326,7 +392,7 @@ public partial class MainWindow : Window
             CanContentScroll = false
         };
         Grid.SetRow(cardsScroll, 1);
-        root.Children.Add(cardsScroll);
+        body.Children.Add(cardsScroll);
 
         var footer = new Grid { Margin = new Thickness(0, 8, 0, 0) };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -400,7 +466,10 @@ public partial class MainWindow : Window
         Grid.SetColumn(actions, 1);
         footer.Children.Add(actions);
         Grid.SetRow(footer, 2);
-        root.Children.Add(footer);
+        body.Children.Add(footer);
+
+        Grid.SetRow(body, 1);
+        root.Children.Add(body);
 
         dialog.Content = new Border
         {
