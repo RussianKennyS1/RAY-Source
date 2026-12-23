@@ -2809,51 +2809,68 @@ public partial class MainWindow : Window
     private void RefreshAttachmentPanel()
     {
         AttachmentPanel.Children.Clear();
-        AttachmentPanel.Visibility = _pendingAttachments.Count == 0
+        AttachmentScroller.Visibility = _pendingAttachments.Count == 0
             ? Visibility.Collapsed
             : Visibility.Visible;
 
         foreach (string path in _pendingAttachments.ToList())
         {
-            var chip = new Border
+            string extension = Path.GetExtension(path).ToLowerInvariant();
+            bool isMedia = extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp" or
+                ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm";
+
+            var tile = new Border
             {
+                Width = 86,
+                Height = 76,
                 Background = new SolidColorBrush(Color.FromRgb(29, 29, 29)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(57, 57, 57)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(55, 55, 55)),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(7),
-                Margin = new Thickness(0, 0, 8, 7),
-                MaxWidth = 230
+                CornerRadius = new CornerRadius(9),
+                Margin = new Thickness(0, 0, 7, 0),
+                Padding = new Thickness(5),
+                ToolTip = path
             };
 
-            var content = new StackPanel { Orientation = Orientation.Vertical };
-            var topRow = new Grid { Margin = new Thickness(0, 0, 0, 5) };
-            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var layout = new Grid();
+            layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var name = new TextBlock
+            FrameworkElement preview = isMedia
+                ? CreateAttachmentPreview(path)
+                : CreateFileFallback("▤", "Файл");
+            preview.Width = 74;
+            preview.Height = 48;
+            Grid.SetRow(preview, 0);
+            layout.Children.Add(preview);
+
+            var fileName = new TextBlock
             {
                 Text = Path.GetFileName(path),
-                Foreground = Brushes.White,
-                FontSize = 10,
-                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new SolidColorBrush(Color.FromRgb(205, 205, 205)),
+                FontSize = 9,
+                TextAlignment = TextAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                ToolTip = path,
-                MaxWidth = 185
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 3, 0, 0)
             };
-            topRow.Children.Add(name);
+            Grid.SetRow(fileName, 1);
+            layout.Children.Add(fileName);
 
             var remove = new Button
             {
                 Content = "×",
-                Width = 20,
-                Height = 20,
+                Width = 19,
+                Height = 19,
                 Padding = new Thickness(0),
-                Background = Brushes.Transparent,
-                Foreground = new SolidColorBrush(Color.FromRgb(165, 165, 165)),
-                BorderThickness = new Thickness(0),
+                Background = new SolidColorBrush(Color.FromArgb(225, 22, 22, 22)),
+                Foreground = new SolidColorBrush(Color.FromRgb(225, 225, 225)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(70, 70, 70)),
+                BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
                 FocusVisualStyle = null,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
                 ToolTip = "Убрать вложение"
             };
             remove.Click += (_, _) =>
@@ -2861,19 +2878,13 @@ public partial class MainWindow : Window
                 _pendingAttachments.Remove(path);
                 RefreshAttachmentPanel();
             };
-            Grid.SetColumn(remove, 1);
-            topRow.Children.Add(remove);
+            layout.Children.Add(remove);
 
-            content.Children.Add(topRow);
-
-            string extension = Path.GetExtension(path).ToLowerInvariant();
-            if (extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp" or
-                ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm")
-                content.Children.Add(CreateAttachmentPreview(path));
-
-            chip.Child = content;
-            AttachmentPanel.Children.Add(chip);
+            tile.Child = layout;
+            AttachmentPanel.Children.Add(tile);
         }
+
+        AttachmentScroller.ScrollToEnd();
     }
 
     private static FrameworkElement CreateAttachmentPreview(string path)
@@ -2881,8 +2892,8 @@ public partial class MainWindow : Window
         string extension = Path.GetExtension(path).ToLowerInvariant();
         var previewBorder = new Border
         {
-            Width = 200,
-            Height = 82,
+            Width = 74,
+            Height = 48,
             Background = new SolidColorBrush(Color.FromRgb(18, 18, 18)),
             CornerRadius = new CornerRadius(7),
             ClipToBounds = true
@@ -2896,7 +2907,7 @@ public partial class MainWindow : Window
                 bitmap.BeginInit();
                 bitmap.UriSource = new Uri(path, UriKind.Absolute);
                 bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.DecodePixelWidth = 400;
+                bitmap.DecodePixelWidth = 180;
                 bitmap.EndInit();
                 bitmap.Freeze();
 
