@@ -2816,60 +2816,87 @@ public partial class MainWindow : Window
         foreach (string path in _pendingAttachments.ToList())
         {
             string extension = Path.GetExtension(path).ToLowerInvariant();
-            bool isMedia = extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp" or
-                ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm";
+            bool isImage = extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp";
+            bool isVideo = extension is ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm";
+            bool isMedia = isImage || isVideo;
 
-            var tile = new Border
+            var chip = new Border
             {
-                Width = 86,
-                Height = 76,
+                Width = 190,
+                Height = 54,
                 Background = new SolidColorBrush(Color.FromRgb(29, 29, 29)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(55, 55, 55)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(57, 57, 57)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(9),
-                Margin = new Thickness(0, 0, 7, 0),
                 Padding = new Thickness(5),
-                ToolTip = path
+                Margin = new Thickness(0, 0, 7, 0),
+                ClipToBounds = true
             };
 
             var layout = new Grid();
-            layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
 
-            FrameworkElement preview = isMedia
-                ? CreateAttachmentPreview(path)
-                : CreateFileFallback("▤", "Файл");
-            preview.Width = 74;
-            preview.Height = 48;
-            Grid.SetRow(preview, 0);
-            layout.Children.Add(preview);
+            var thumbnail = new Border
+            {
+                Width = 42,
+                Height = 42,
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromRgb(18, 18, 18)),
+                ClipToBounds = true,
+                VerticalAlignment = VerticalAlignment.Center
+            };
 
-            var fileName = new TextBlock
+            if (isMedia)
+                thumbnail.Child = CreateAttachmentPreview(path);
+            else
+                thumbnail.Child = new TextBlock
+                {
+                    Text = GetAttachmentGlyph(extension),
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(175, 175, 175)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+
+            layout.Children.Add(thumbnail);
+
+            var details = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 3, 0)
+            };
+            details.Children.Add(new TextBlock
             {
                 Text = Path.GetFileName(path),
-                Foreground = new SolidColorBrush(Color.FromRgb(205, 205, 205)),
-                FontSize = 9,
-                TextAlignment = TextAlignment.Center,
+                Foreground = Brushes.White,
+                FontSize = 10,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = path
+            });
+            details.Children.Add(new TextBlock
+            {
+                Text = isImage ? "Изображение" : isVideo ? "Видео" : (string.IsNullOrEmpty(extension) ? "Файл" : extension.TrimStart('.').ToUpperInvariant() + " · Файл"),
+                Foreground = new SolidColorBrush(Color.FromRgb(130, 130, 130)),
+                FontSize = 9,
                 Margin = new Thickness(0, 3, 0, 0)
-            };
-            Grid.SetRow(fileName, 1);
-            layout.Children.Add(fileName);
+            });
+            Grid.SetColumn(details, 1);
+            layout.Children.Add(details);
 
             var remove = new Button
             {
                 Content = "×",
-                Width = 19,
-                Height = 19,
+                Width = 20,
+                Height = 20,
                 Padding = new Thickness(0),
-                Background = new SolidColorBrush(Color.FromArgb(225, 22, 22, 22)),
-                Foreground = new SolidColorBrush(Color.FromRgb(225, 225, 225)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(70, 70, 70)),
-                BorderThickness = new Thickness(1),
+                Background = Brushes.Transparent,
+                Foreground = new SolidColorBrush(Color.FromRgb(150, 150, 150)),
+                BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand,
                 FocusVisualStyle = null,
-                HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top,
                 ToolTip = "Убрать вложение"
             };
@@ -2878,13 +2905,25 @@ public partial class MainWindow : Window
                 _pendingAttachments.Remove(path);
                 RefreshAttachmentPanel();
             };
+            Grid.SetColumn(remove, 2);
             layout.Children.Add(remove);
 
-            tile.Child = layout;
-            AttachmentPanel.Children.Add(tile);
+            chip.Child = layout;
+            AttachmentPanel.Children.Add(chip);
         }
+    }
 
-        AttachmentScroller.ScrollToEnd();
+    private static string GetAttachmentGlyph(string extension)
+    {
+        return extension switch
+        {
+            ".pdf" => "PDF",
+            ".doc" or ".docx" or ".txt" or ".rtf" => "TXT",
+            ".xls" or ".xlsx" or ".csv" => "XLS",
+            ".zip" or ".rar" or ".7z" => "ZIP",
+            ".exe" or ".msi" => "APP",
+            _ => "FILE"
+        };
     }
 
     private static FrameworkElement CreateAttachmentPreview(string path)
@@ -2892,10 +2931,10 @@ public partial class MainWindow : Window
         string extension = Path.GetExtension(path).ToLowerInvariant();
         var previewBorder = new Border
         {
-            Width = 74,
-            Height = 48,
+            Width = 42,
+            Height = 42,
             Background = new SolidColorBrush(Color.FromRgb(18, 18, 18)),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(6),
             ClipToBounds = true
         };
 
@@ -2907,22 +2946,28 @@ public partial class MainWindow : Window
                 bitmap.BeginInit();
                 bitmap.UriSource = new Uri(path, UriKind.Absolute);
                 bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.DecodePixelWidth = 180;
+                bitmap.DecodePixelWidth = 100;
                 bitmap.EndInit();
                 bitmap.Freeze();
 
                 previewBorder.Child = new Image
                 {
                     Source = bitmap,
-                    Stretch = Stretch.UniformToFill,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch
+                    Stretch = Stretch.UniformToFill
                 };
                 return previewBorder;
             }
             catch
             {
-                // Если формат не удалось декодировать, ниже покажем нейтральную заглушку.
+                previewBorder.Child = new TextBlock
+                {
+                    Text = "IMG",
+                    Foreground = Brushes.Gray,
+                    FontSize = 10,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                return previewBorder;
             }
         }
 
@@ -2944,14 +2989,20 @@ public partial class MainWindow : Window
             };
             video.MediaFailed += (_, _) =>
             {
-                previewBorder.Child = CreateFileFallback("▶", "Видеофайл");
+                previewBorder.Child = new TextBlock
+                {
+                    Text = "▶",
+                    Foreground = Brushes.White,
+                    FontSize = 17,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
             };
             previewBorder.Child = video;
             video.Loaded += (_, _) => video.Play();
             return previewBorder;
         }
 
-        previewBorder.Child = CreateFileFallback("▤", "Файл");
         return previewBorder;
     }
 
