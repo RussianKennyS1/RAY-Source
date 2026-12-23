@@ -17,8 +17,9 @@ namespace RAY.Services;
 
 public sealed class VoiceInputService : IDisposable
 {
-    private const float VadStartThreshold = 0.008f;
-    private const float VadContinueThreshold = 0.0045f;
+    // Более чувствительное обнаружение обычной речи.
+    private const float VadStartThreshold = 0.0045f;
+    private const float VadContinueThreshold = 0.0025f;
 
     private const int VadSilenceMilliseconds = 750;
     private const int VadPreRollMilliseconds = 400;
