@@ -222,8 +222,8 @@ public partial class MainWindow : Window
         var dialog = new Window
         {
             Title = "Настройки R.A.Y.",
-            Width = 520,
-            Height = 430,
+            Width = 480,
+            Height = 365,
             ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
@@ -233,12 +233,12 @@ public partial class MainWindow : Window
             ShowInTaskbar = false
         };
 
-        var root = new Grid { Margin = new Thickness(22) };
+        var root = new Grid { Margin = new Thickness(18) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var header = new Grid { Margin = new Thickness(0, 0, 0, 22) };
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 12) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var heading = new StackPanel();
@@ -253,15 +253,15 @@ public partial class MainWindow : Window
         {
             Text = "Аудиоустройства",
             Foreground = bright,
-            FontSize = 22,
+            FontSize = 19,
             FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(0, 5, 0, 0)
         });
         heading.Children.Add(new TextBlock
         {
-            Text = "Выберите устройства, которые R.A.Y. будет использовать для общения.",
+            Text = "Выберите устройства для голосового общения.",
             Foreground = muted,
-            FontSize = 11,
+            FontSize = 10,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 5, 12, 0)
         });
@@ -289,21 +289,21 @@ public partial class MainWindow : Window
         Grid.SetRow(header, 0);
         root.Children.Add(header);
 
-        var cards = new StackPanel();
+        var cards = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         cards.Children.Add(CreateAudioDeviceCard(
             "МИКРОФОН",
-            "Устройство, с которого R.A.Y. будет распознавать вашу речь.",
+            "Вход звука для распознавания речи.",
             "ВХОДНОЕ УСТРОЙСТВО",
             inputCombo, panelBrush, borderBrush, muted, bright));
         cards.Children.Add(CreateAudioDeviceCard(
             "НАУШНИКИ ИЛИ КОЛОНКИ",
-            "Устройство, через которое будет воспроизводиться голос R.A.Y.",
+            "Выход звука для голоса R.A.Y.",
             "УСТРОЙСТВО ВЫВОДА",
             outputCombo, panelBrush, borderBrush, muted, bright));
         Grid.SetRow(cards, 1);
         root.Children.Add(cards);
 
-        var footer = new Grid { Margin = new Thickness(0, 18, 0, 0) };
+        var footer = new Grid { Margin = new Thickness(0, 8, 0, 0) };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         footer.Children.Add(new TextBlock
@@ -394,9 +394,11 @@ public partial class MainWindow : Window
             DisplayMemberPath = nameof(AudioDeviceOption.Name),
             SelectedValuePath = nameof(AudioDeviceOption.Id),
             SelectedValue = selectedDevice,
-            Height = 40,
-            Padding = new Thickness(11, 6, 8, 6),
-            FontSize = 12,
+            Height = 34,
+            Padding = new Thickness(10, 4, 8, 4),
+            FontSize = 11,
+            Style = (Style)Application.Current.MainWindow.FindResource(typeof(ComboBox)),
+            ItemContainerStyle = (Style)Application.Current.MainWindow.FindResource(typeof(ComboBoxItem)),
             Background = new SolidColorBrush(Color.FromRgb(32, 32, 32)),
             Foreground = new SolidColorBrush(Color.FromRgb(240, 240, 240)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(59, 59, 59)),
@@ -414,24 +416,24 @@ public partial class MainWindow : Window
         {
             Text = title,
             Foreground = textBrush,
-            FontSize = 12,
+            FontSize = 11,
             FontWeight = FontWeights.SemiBold
         });
         content.Children.Add(new TextBlock
         {
             Text = description,
             Foreground = mutedBrush,
-            FontSize = 10,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 5, 0, 14)
+            FontSize = 9,
+            TextWrapping = TextWrapping.NoWrap,
+            Margin = new Thickness(0, 3, 0, 8)
         });
         content.Children.Add(new TextBlock
         {
             Text = fieldLabel,
             Foreground = mutedBrush,
-            FontSize = 9,
+            FontSize = 8,
             FontWeight = FontWeights.Bold,
-            Margin = new Thickness(0, 0, 0, 6)
+            Margin = new Thickness(0, 0, 0, 4)
         });
         content.Children.Add(combo);
 
@@ -441,8 +443,8 @@ public partial class MainWindow : Window
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(11),
-            Padding = new Thickness(15),
-            Margin = new Thickness(0, 0, 0, 12),
+            Padding = new Thickness(11),
+            Margin = new Thickness(0, 0, 0, 8),
             Child = content
         };
     }
@@ -464,7 +466,7 @@ public partial class MainWindow : Window
 
     private void InitializeAudioVisualizer()
     {
-        const int barCount = 72;
+        const int barCount = 112;
 
         AudioVisualizerGrid.ColumnDefinitions.Clear();
         AudioVisualizerGrid.Children.Clear();
@@ -480,8 +482,8 @@ public partial class MainWindow : Window
 
             var bar = new Border
             {
-                Width = 2,
-                Height = 2.2,
+                Width = 1.35,
+                Height = 1.5,
                 CornerRadius = new CornerRadius(1),
                 Background = new SolidColorBrush(Color.FromRgb(174, 174, 174)),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -523,7 +525,7 @@ public partial class MainWindow : Window
         double height = 2.2 + _audioLevelCurrent * 32.8;
         _audioBars[0].Height = Math.Clamp(height, 2.2, 35);
         _audioBars[0].Opacity =
-            0.52 + Math.Clamp(_audioLevelCurrent, 0f, 1f) * 0.48;
+            0.45 + Math.Clamp(_audioLevelCurrent, 0f, 1f) * 0.55;
     }
 
     // ---------------------------------------------------------
