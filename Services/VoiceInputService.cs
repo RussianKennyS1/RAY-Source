@@ -42,6 +42,8 @@ public sealed class VoiceInputService : IDisposable
     private const float InputGain = 2.0f;
 
     private readonly ConcurrentQueue<float[]> _audioQueue = new();
+    // Полная копия аудиопотока нужна для финального распознавания одной фразой.
+    private readonly ConcurrentQueue<float[]> _completeRecordingAudio = new();
 
     private readonly string _modelRoot;
     private readonly string _modelPath;
@@ -113,6 +115,10 @@ public sealed class VoiceInputService : IDisposable
         InitializeWhisper();
 
         while (_audioQueue.TryDequeue(out _))
+        {
+        }
+
+        while (_completeRecordingAudio.TryDequeue(out _))
         {
         }
 
@@ -284,6 +290,7 @@ public sealed class VoiceInputService : IDisposable
         AudioLevelUpdated?.Invoke(Math.Clamp(rms * 8f, 0f, 1f));
 
         _audioQueue.Enqueue(samples);
+        _completeRecordingAudio.Enqueue(samples);
     }
 
     private void WaveIn_RecordingStopped(
@@ -378,7 +385,6 @@ public sealed class VoiceInputService : IDisposable
         }
 
         whisperTimer.Stop();
-        LastRecognitionDuration += whisperTimer.Elapsed;
 
         string recognizedText = textBuilder.ToString().Trim();
 
@@ -797,7 +803,16 @@ public sealed class VoiceInputService : IDisposable
                 cancellationToken);
         }
 
-        string result = _committedText.Trim();
+        // Промежуточные чанки нужны только для живого отображения текста.
+        // Финальный результат получаем одним проходом по полной записи.
+        string result = await RecognizeCompleteRecordingAsync(
+            cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(result))
+        {
+            _committedText = result;
+            TextUpdated?.Invoke(result);
+        }
 
         waveIn.DataAvailable -= WaveIn_DataAvailable;
         waveIn.RecordingStopped -= WaveIn_RecordingStopped;
@@ -812,6 +827,72 @@ public sealed class VoiceInputService : IDisposable
             "Распознавание завершено.");
 
         return result;
+    }
+
+    private async Task<string> RecognizeCompleteRecordingAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_processor is null)
+            return _committedText.Trim();
+
+        var frames = new List<float[]>();
+        int totalSamples = 0;
+
+        while (_completeRecordingAudio.TryDequeue(out float[]? frame))
+        {
+            frames.Add(frame);
+            totalSamples += frame.Length;
+        }
+
+        if (totalSamples < SampleRate / 3)
+            return _committedText.Trim();
+
+        var completeAudio = new float[totalSamples];
+        int offset = 0;
+
+        foreach (float[] frame in frames)
+        {
+            Array.Copy(frame, 0, completeAudio, offset, frame.Length);
+            offset += frame.Length;
+        }
+
+        float sum = 0f;
+        foreach (float sample in completeAudio)
+            sum += sample * sample;
+
+        float rms = MathF.Sqrt(sum / completeAudio.Length);
+        if (rms < MinimumAudioLevel)
+            return _committedText.Trim();
+
+        StatusChanged?.Invoke(
+            "Финально распознаю всю запись целиком...");
+
+        using var wavStream = CreateWavStream(completeAudio);
+        var textBuilder = new StringBuilder();
+        var recognitionTimer = Stopwatch.StartNew();
+
+        await foreach (var result in _processor.ProcessAsync(wavStream))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            string text = result.Text.Trim();
+            if (string.IsNullOrWhiteSpace(text))
+                continue;
+
+            if (textBuilder.Length > 0)
+                textBuilder.Append(' ');
+
+            textBuilder.Append(text);
+        }
+
+        recognitionTimer.Stop();
+        LastRecognitionDuration = recognitionTimer.Elapsed;
+
+        string finalText = textBuilder.ToString().Trim();
+
+        return string.IsNullOrWhiteSpace(finalText)
+            ? _committedText.Trim()
+            : finalText;
     }
 
     public void Dispose()
