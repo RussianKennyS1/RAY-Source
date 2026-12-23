@@ -57,7 +57,7 @@ public sealed class MemoryWindow : Window
         Background = Brushes.Transparent;
         WindowChrome.SetWindowChrome(this, new WindowChrome
         {
-            CaptionHeight = 0,
+            CaptionHeight = 42,
             ResizeBorderThickness = new Thickness(6),
             GlassFrameThickness = new Thickness(0),
             CornerRadius = new CornerRadius(14),
@@ -66,10 +66,17 @@ public sealed class MemoryWindow : Window
         BorderThickness = new Thickness(0);
 
         // Главная сетка
-        var root = new Grid
+        var root = new Grid();
+
+        var windowClip = new RectangleGeometry
         {
-            Margin = new Thickness(8),
-            ClipToBounds = true
+            RadiusX = 14,
+            RadiusY = 14
+        };
+        root.Clip = windowClip;
+        root.SizeChanged += (_, _) =>
+        {
+            windowClip.Rect = new Rect(root.RenderSize);
         };
 
         root.RowDefinitions.Add(
@@ -89,7 +96,7 @@ public sealed class MemoryWindow : Window
         {
             Height = 42,
             Margin = new Thickness(0),
-            Background = BackgroundBrush
+            Background = Brush("#090909")
         };
 
         titleBar.ColumnDefinitions.Add(
@@ -116,7 +123,7 @@ public sealed class MemoryWindow : Window
             Width = 42,
             Height = 42,
             Background = Brushes.Transparent,
-            Foreground = Brush("#929292"),
+            Foreground = Brush("#B4B4B4"),
             BorderThickness = new Thickness(0),
             FontSize = 23,
             FontWeight = FontWeights.Light,
@@ -128,7 +135,18 @@ public sealed class MemoryWindow : Window
         };
         closeButton.HorizontalAlignment = HorizontalAlignment.Right;
         closeButton.VerticalAlignment = VerticalAlignment.Center;
+        WindowChrome.SetIsHitTestVisibleInChrome(closeButton, true);
         closeButton.Click += (_, _) => Close();
+        closeButton.MouseEnter += (_, _) =>
+        {
+            closeButton.Background = Brush("#BE2D2D");
+            closeButton.Foreground = Brushes.White;
+        };
+        closeButton.MouseLeave += (_, _) =>
+        {
+            closeButton.Background = Brushes.Transparent;
+            closeButton.Foreground = Brush("#B4B4B4");
+        };
 
         Grid.SetColumn(closeButton, 1);
         titleBar.Children.Add(closeButton);
@@ -154,7 +172,7 @@ public sealed class MemoryWindow : Window
         // Заголовок памяти
         var header = new StackPanel
         {
-            Margin = new Thickness(0, 0, 0, 18)
+            Margin = new Thickness(20, 18, 20, 18)
         };
 
         header.Children.Add(new TextBlock
@@ -179,7 +197,8 @@ public sealed class MemoryWindow : Window
         // Центральная область
         var center = new Grid
         {
-            ClipToBounds = true
+            ClipToBounds = true,
+            Margin = new Thickness(20, 0, 20, 0)
         };
 
         center.RowDefinitions.Add(
@@ -509,7 +528,7 @@ public sealed class MemoryWindow : Window
             Text = "Память хранится локально на этом компьютере.",
             Foreground = MutedBrush,
             FontSize = 10,
-            Margin = new Thickness(0, 12, 0, 0)
+            Margin = new Thickness(20, 12, 20, 16)
         };
 
         Grid.SetRow(footer, 3);
