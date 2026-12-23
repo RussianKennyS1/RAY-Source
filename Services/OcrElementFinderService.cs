@@ -31,8 +31,25 @@ public sealed class OcrElementFinderService
         "щелкни", "и", "на", "в", "во", "для", "мне", "пожалуйста",
         "кнопка", "кнопку", "кнопки", "элемент", "интерфейса",
         "приложении", "приложение", "окне", "окно", "the", "find",
-        "show", "click", "button", "please", "in", "on"
+        "show", "click", "button", "please", "in", "on",
+        "окна", "окно", "окне", "браузер", "браузера", "яндекс",
+        "visual", "studio", "steam", "discord", "chrome", "edge",
+        "opera", "nox", "gmail", "notepad", "блокнот", "explorer"
     };
+
+    private static readonly Dictionary<string, string[]> SearchSynonyms =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["сохранить"] = new[] { "сохранить", "сохранение", "save" },
+            ["сохранения"] = new[] { "сохранить", "сохранение", "save" },
+            ["закрыть"] = new[] { "закрыть", "закрытия", "close", "крестик" },
+            ["закрытия"] = new[] { "закрыть", "закрытия", "close", "крестик" },
+            ["настройки"] = new[] { "настройки", "settings", "options" },
+            ["запустить"] = new[] { "запустить", "запуск", "run", "start" },
+            ["запуска"] = new[] { "запустить", "запуск", "run", "start" },
+            ["поиск"] = new[] { "поиск", "search", "find" },
+            ["отправить"] = new[] { "отправить", "send", "submit" }
+        };
 
     private readonly ScreenCaptureService _capture;
     private readonly ScreenOcrService _ocr;
@@ -60,6 +77,10 @@ public sealed class OcrElementFinderService
             .Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Where(word => !IgnoredWords.Contains(word))
             .Where(word => word.Length > 1)
+            .SelectMany(word => SearchSynonyms.TryGetValue(word, out var synonyms)
+                ? synonyms
+                : new[] { word })
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
         if (terms.Length == 0)
@@ -81,7 +102,7 @@ public sealed class OcrElementFinderService
                 cancellationToken);
 
             var words = recognized.Words
-                .Where(word => word.Confidence >= 25)
+                .Where(word => NormalizeConfidence(word.Confidence) >= 25)
                 .OrderBy(word => word.Y)
                 .ThenBy(word => word.X)
                 .ToList();
@@ -154,7 +175,7 @@ public sealed class OcrElementFinderService
                 int right = matchedWords.Max(w => w.X + w.Width);
                 int bottom = matchedWords.Max(w => w.Y + w.Height);
 
-                float confidence = matchedWords.Average(w => w.Confidence);
+                float confidence = matchedWords.Average(w => NormalizeConfidence(w.Confidence));
                 int score = matched * 100 + (int)confidence;
 
                 results.Add(new OcrElementSearchResult
@@ -202,6 +223,9 @@ public sealed class OcrElementFinderService
 
         return output.ToString();
     }
+
+    private static float NormalizeConfidence(float confidence) =>
+        confidence <= 1f ? confidence * 100f : confidence;
 
     private static string Normalize(string? value)
     {
