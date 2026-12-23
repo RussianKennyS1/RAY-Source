@@ -68,6 +68,10 @@ public sealed class TranscriptCorrectionService
             transcript,
             corrected);
 
+        rejectionReason ??= GetStructuralDriftReason(
+            transcript,
+            corrected);
+
         if (rejectionReason is not null)
         {
             return new TranscriptCorrectionResult(
@@ -111,6 +115,51 @@ public sealed class TranscriptCorrectionService
             correctedProfile.CyrillicRatio >= 0.50)
         {
             return "Qwen сменила язык исходной английской фразы на русский.";
+        }
+
+        return null;
+    }
+
+    private static string? GetStructuralDriftReason(
+        string original,
+        string corrected)
+    {
+        string[] originalWords = original.Split(
+            (char[]?)null,
+            StringSplitOptions.RemoveEmptyEntries);
+
+        string[] correctedWords = corrected.Split(
+            (char[]?)null,
+            StringSplitOptions.RemoveEmptyEntries);
+
+        // A correction may change spelling and punctuation, but it should not
+        // silently turn a short utterance into a long invented sentence.
+        if (originalWords.Length >= 5)
+        {
+            int maximumWords = Math.Max(
+                originalWords.Length + 4,
+                (int)Math.Ceiling(originalWords.Length * 1.6));
+
+            int minimumWords = Math.Max(
+                1,
+                (int)Math.Floor(originalWords.Length * 0.5));
+
+            if (correctedWords.Length > maximumWords ||
+                correctedWords.Length < minimumWords)
+            {
+                return "Qwen слишком сильно изменила количество слов. Оставлен исходный текст Whisper.";
+            }
+        }
+
+        if (original.Length >= 20)
+        {
+            double lengthRatio =
+                (double)corrected.Length / original.Length;
+
+            if (lengthRatio > 2.0 || lengthRatio < 0.45)
+            {
+                return "Qwen слишком сильно изменила длину фразы. Оставлен исходный текст Whisper.";
+            }
         }
 
         return null;
