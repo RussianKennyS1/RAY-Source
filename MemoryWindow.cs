@@ -561,7 +561,7 @@ public sealed class MemoryWindow : Window
         card.SetValue(Border.BorderBrushProperty, BorderBrushColor);
         card.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         card.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
-        card.SetValue(Border.PaddingProperty, new Thickness(12));
+        card.SetValue(Border.PaddingProperty, new Thickness(9, 7, 9, 7));
         card.SetValue(Border.MarginProperty, new Thickness(0, 0, 0, 8));
 
         var panel = new FrameworkElementFactory(typeof(StackPanel));
@@ -586,23 +586,11 @@ public sealed class MemoryWindow : Window
             new Binding("Content"));
 
         content.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
-        content.SetValue(TextBlock.MarginProperty, new Thickness(0, 5, 0, 0));
+        content.SetValue(TextBlock.MarginProperty, new Thickness(0, 3, 0, 0));
         content.SetValue(TextBlock.ForegroundProperty, TextBrush);
         content.SetValue(TextBlock.FontSizeProperty, 12.0);
 
-        var categoryDescription = new FrameworkElementFactory(typeof(TextBlock));
-        categoryDescription.SetBinding(
-            TextBlock.TextProperty,
-            new Binding("Category")
-            {
-                Converter = new MemoryCategoryDescriptionConverter()
-            });
-        categoryDescription.SetValue(TextBlock.ForegroundProperty, MutedBrush);
-        categoryDescription.SetValue(TextBlock.FontSizeProperty, 10.0);
-        categoryDescription.SetValue(TextBlock.MarginProperty, new Thickness(0, 2, 0, 0));
-
         panel.AppendChild(category);
-        panel.AppendChild(categoryDescription);
         panel.AppendChild(content);
 
         card.AppendChild(panel);
