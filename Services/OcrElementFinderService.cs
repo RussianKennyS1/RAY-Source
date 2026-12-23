@@ -48,7 +48,8 @@ public sealed class OcrElementFinderService
     public async Task<List<OcrElementSearchResult>> FindAsync(
         string query,
         int maxResults = 10,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<UIWindowInfo>? restrictToWindows = null)
     {
         if (string.IsNullOrWhiteSpace(query))
             return new List<OcrElementSearchResult>();
@@ -108,6 +109,23 @@ public sealed class OcrElementFinderService
             {
                 line.Sort((a, b) => a.X.CompareTo(b.X));
                 string lineText = Normalize(string.Join(" ", line.Select(w => w.Text)));
+
+                if (restrictToWindows != null && restrictToWindows.Count > 0)
+                {
+                    double absoluteCenterX = monitor.X + line.Average(w => w.X + w.Width / 2.0);
+                    double absoluteCenterY = monitor.Y + line.Average(w => w.Y + w.Height / 2.0);
+
+                    bool insideTargetWindow = restrictToWindows.Any(window =>
+                        window.IsVisible &&
+                        !window.IsMinimized &&
+                        absoluteCenterX >= window.X &&
+                        absoluteCenterX <= window.X + window.Width &&
+                        absoluteCenterY >= window.Y &&
+                        absoluteCenterY <= window.Y + window.Height);
+
+                    if (!insideTargetWindow)
+                        continue;
+                }
 
                 int matched = terms.Count(term =>
                     lineText.Contains(term, StringComparison.OrdinalIgnoreCase));
