@@ -232,10 +232,16 @@ public sealed class VisualElementFinderService
     private static bool TryGetBool(JsonElement root, string name, out bool value)
     {
         value = false;
-        return root.TryGetProperty(name, out var property) &&
-               (property.ValueKind == JsonValueKind.True ||
-                property.ValueKind == JsonValueKind.False) &&
-               (value = property.GetBoolean()) == property.GetBoolean();
+
+        if (!root.TryGetProperty(name, out var property) ||
+            (property.ValueKind != JsonValueKind.True &&
+             property.ValueKind != JsonValueKind.False))
+        {
+            return false;
+        }
+
+        value = property.GetBoolean();
+        return true;
     }
 
     private static string GetString(JsonElement root, string name) =>
