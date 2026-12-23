@@ -3719,7 +3719,6 @@ public partial class MainWindow : Window
             Foreground = new SolidColorBrush(
                 (Color)ColorConverter.ConvertFromString("#F2F2F2")!),
             FontSize = 13,
-            LineHeight = 20,
             Margin = new Thickness(0, 8, 0, 0),
             Cursor = Cursors.IBeam,
             Focusable = true
