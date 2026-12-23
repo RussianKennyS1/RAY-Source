@@ -30,7 +30,7 @@ public static class RayDialog
         string confirmText = "Подтвердить",
         string cancelText = "Отмена")
     {
-        var window = CreateWindow(owner, title, 460);
+        var window = CreateWindow(owner, title, 460, resizable: true);
         var layout = CreateLayout();
 
         AddTitle(layout, title, window);
@@ -210,17 +210,21 @@ public static class RayDialog
     private static Window CreateWindow(
         Window? owner,
         string title,
-        double width)
+        double width,
+        bool resizable = false)
     {
         var window = new Window
         {
             Title = title,
             Width = width,
-            SizeToContent = SizeToContent.Height,
+            Height = resizable ? 230 : 180,
+            SizeToContent = resizable ? SizeToContent.Manual : SizeToContent.Height,
+            MinWidth = resizable ? 420 : width,
             MinHeight = 180,
-            MaxWidth = 560,
+            MaxWidth = resizable ? 900 : 560,
+            MaxHeight = 720,
             WindowStyle = WindowStyle.None,
-            ResizeMode = ResizeMode.NoResize,
+            ResizeMode = resizable ? ResizeMode.CanResize : ResizeMode.NoResize,
             AllowsTransparency = true,
             Background = Brushes.Transparent,
             Foreground = TextBrush,
@@ -235,7 +239,7 @@ public static class RayDialog
         WindowChrome.SetWindowChrome(window, new WindowChrome
         {
             CaptionHeight = 0,
-            ResizeBorderThickness = new Thickness(0),
+            ResizeBorderThickness = resizable ? new Thickness(6) : new Thickness(0),
             GlassFrameThickness = new Thickness(0),
             CornerRadius = new CornerRadius(12),
             UseAeroCaptionButtons = false
