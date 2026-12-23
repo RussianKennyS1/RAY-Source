@@ -55,6 +55,7 @@ public partial class MainWindow : Window
     private bool _isRecording;
     private bool _isVoiceBusy;
     private bool _isVoiceSessionActive;
+    private Stopwatch? _ordinaryVoiceTimer;
 
     // ---------------------------------------------------------
     // КОНСТРУКТОР
@@ -1606,6 +1607,7 @@ public partial class MainWindow : Window
                 MessageInput.Clear();
 
                 await _voiceInputService.StartRecordingAsync();
+                _ordinaryVoiceTimer = Stopwatch.StartNew();
 
                 _isRecording = true;
 
@@ -1621,13 +1623,16 @@ public partial class MainWindow : Window
             {
                 _isRecording = false;
 
+                var finalizationTimer = Stopwatch.StartNew();
                 string recognizedText =
                     await _voiceInputService.StopRecordingAsync();
+                finalizationTimer.Stop();
 
                 MicButton.Style =
                     (Style)FindResource("InputIconButtonInactive");
 
                 string finalText = recognizedText;
+                var correctionTimer = new Stopwatch();
 
                 if (!string.IsNullOrWhiteSpace(recognizedText))
                 {
@@ -1636,16 +1641,21 @@ public partial class MainWindow : Window
 
                     try
                     {
+                        correctionTimer.Start();
                         finalText =
                             await _transcriptCorrectionService.CorrectAsync(
                                 _selectedModel,
                                 recognizedText);
+                        correctionTimer.Stop();
 
                         ActivityText.Text = "Коррекция завершена";
                         AIStatusText.Text = "Текст обработан Qwen";
                     }
                     catch (Exception ex)
                     {
+                        if (correctionTimer.IsRunning)
+                            correctionTimer.Stop();
+
                         finalText = recognizedText;
 
                         ActivityText.Text =
@@ -1658,6 +1668,23 @@ public partial class MainWindow : Window
 
                 MessageInput.Text = finalText;
                 MessageInput.CaretIndex = MessageInput.Text.Length;
+
+                _ordinaryVoiceTimer?.Stop();
+                double totalSeconds = _ordinaryVoiceTimer?.Elapsed.TotalSeconds ?? 0;
+                _ordinaryVoiceTimer = null;
+
+                AIStatusText.ToolTip =
+                    $"WHISPER: {recognizedText}\n\n" +
+                    $"Время записи: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
+                    $"Суммарное время распознавания Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с\n" +
+                    $"Завершение обработки после остановки: {finalizationTimer.Elapsed.TotalSeconds:F2} с\n" +
+                    $"Коррекция текста Qwen: {correctionTimer.Elapsed.TotalSeconds:F2} с\n" +
+                    $"Общее время от начала записи до готового текста: {totalSeconds:F2} с\n\n" +
+                    $"ИТОГОВЫЙ ТЕКСТ: {finalText}";
+
+                AIStatusText.Text =
+                    $"Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F1} с | " +
+                    $"Qwen: {correctionTimer.Elapsed.TotalSeconds:F1} с";
             }
         }
         catch (Exception ex)
