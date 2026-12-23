@@ -542,6 +542,43 @@ public partial class MainWindow : Window
         };
     }
 
+    private async Task<string> CorrectVoiceTranscriptSafelyAsync(
+        string transcript,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(transcript) ||
+            string.IsNullOrWhiteSpace(_selectedModel))
+        {
+            return transcript;
+        }
+
+        try
+        {
+            var result =
+                await _transcriptCorrectionService.CorrectWithDiagnosticsAsync(
+                    _selectedModel,
+                    transcript,
+                    cancellationToken);
+
+            // The correction service may reject language flips. In that case,
+            // retain the raw Whisper transcript rather than guessing.
+            return result.WasCorrectionAccepted
+                ? result.CorrectedText
+                : transcript;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AIStatusText.ToolTip =
+                $"Коррекция транскрипции недоступна: {ex.Message}\n" +
+                $"Использован исходный текст Whisper: {transcript}";
+            return transcript;
+        }
+    }
+
     private string BuildDictationText(string recognizedText)
     {
         if (string.IsNullOrWhiteSpace(recognizedText))
@@ -2100,7 +2137,13 @@ public partial class MainWindow : Window
 
                 if (!string.IsNullOrWhiteSpace(finalText))
                 {
-                    MessageInput.Text = BuildDictationText(finalText);
+                    ActivityText.Text = "Проверяю распознанный текст...";
+                    AIStatusText.Text = "Коррекция транскрипции";
+
+                    string correctedText =
+                        await CorrectVoiceTranscriptSafelyAsync(finalText);
+
+                    MessageInput.Text = BuildDictationText(correctedText);
                     MessageInput.CaretIndex = MessageInput.Text.Length;
                 }
 
@@ -2265,20 +2308,24 @@ public partial class MainWindow : Window
                 if (string.IsNullOrWhiteSpace(recognizedText))
                     continue;
 
-                // В непрерывном режиме отправляем результат Whisper напрямую.
-                // Второй последовательный вызов Qwen для коррекции заметно увеличивал задержку.
-                string finalText = recognizedText;
+                // Correct the final utterance once, after Whisper has finished decoding.
+                // Never run correction on partial audio chunks.
+                ActivityText.Text = "Проверяю распознанную фразу...";
+                AIStatusText.Text = "Коррекция транскрипции";
+
+                string finalText =
+                    await CorrectVoiceTranscriptSafelyAsync(recognizedText, token);
 
                 AIStatusText.ToolTip =
                     $"WHISPER: {recognizedText}\n\n" +
+                    $"ИТОГОВЫЙ ТЕКСТ: {finalText}\n\n" +
                     $"Время записи и ожидания конца фразы: {_voiceInputService.LastCaptureDuration.TotalSeconds:F2} с\n" +
                     $"Время распознавания Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F2} с\n" +
-                    $"Общее время этапа распознавания: {recognitionTimer.Elapsed.TotalSeconds:F2} с\n" +
-                    $"Коррекция Qwen пропущена для ускорения голосового диалога.";
+                    $"Общее время этапа распознавания: {recognitionTimer.Elapsed.TotalSeconds:F2} с";
 
                 ActivityText.Text = "Речь распознана, отправляю запрос...";
                 AIStatusText.Text =
-                    $"Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F1} с | без промежуточной коррекции";
+                    $"Whisper: {_voiceInputService.LastRecognitionDuration.TotalSeconds:F1} с | текст проверен";
 
                 var responseTimer = Stopwatch.StartNew();
 
