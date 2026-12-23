@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly UIElementFinderService _uiElementFinderService;
     private readonly UIActionService _uiActionService;
     private readonly OcrElementFinderService _ocrElementFinderService;
+    private readonly VisualElementFinderService _visualElementFinderService;
     private readonly UICommandRouter _uiCommandRouter;
 
     private readonly MouseControlService _mouseControlService;
@@ -85,6 +86,8 @@ public partial class MainWindow : Window
         _screenCaptureService = new ScreenCaptureService();
         _ocrElementFinderService = new OcrElementFinderService(
             _screenCaptureService, _screenOcrService);
+        _visualElementFinderService = new VisualElementFinderService(
+            _screenCaptureService, _aiClient);
         _windowDetectionService = new WindowDetectionService();
 
         _transcriptCorrectionService =
@@ -301,13 +304,99 @@ public partial class MainWindow : Window
 
                     if (ocrResults.Count == 0)
                     {
-                        responseMessage.Text =
-                            "UI Automation не нашёл элемент, и OCR не обнаружил подходящий текст " +
-                            (hasApplicationTarget
-                                ? "в указанном окне приложения."
-                                : "на экранах.");
-                        ActivityText.Text = "Элемент не найден";
-                        AIStatusText.Text = "UI Automation + OCR";
+                        ActivityText.Text = "Визуальный поиск иконок и кнопок...";
+                        AIStatusText.Text = "R.A.Y. Vision / Visual AI";
+
+                        var visualResults = await _visualElementFinderService.FindAsync(
+                            _selectedModel,
+                            command.Target,
+                            hasApplicationTarget ? scopedWindows : null,
+                            5,
+                            cancellationToken);
+
+                        if (visualResults.Count == 0)
+                        {
+                            responseMessage.Text =
+                                "UI Automation не нашёл элемент, OCR не распознал подходящий текст, " +
+                                "а визуальная модель не смогла уверенно определить нужную кнопку или иконку.\n\n" +
+                                "Попробуй уточнить приложение или название элемента.";
+                            ActivityText.Text = "Элемент не найден";
+                            AIStatusText.Text = "UI Automation + OCR + Vision";
+                        }
+                        else if (visualResults.Count > 1 &&
+                                 visualResults[0].Confidence - visualResults[1].Confidence < 0.12)
+                        {
+                            responseMessage.Text =
+                                "Визуальная модель обнаружила несколько похожих объектов. " +
+                                "Не буду выбирать случайный.\n\n" +
+                                string.Join("\n\n", visualResults.Select((item, index) =>
+                                    $"{index + 1}. {item.Description} ({item.TargetType}), " +
+                                    $"монитор {item.MonitorIndex + 1}, координаты {item.CenterX}, {item.CenterY}, " +
+                                    $"уверенность {item.Confidence:P0}. {item.Reason}"));
+                            ActivityText.Text = "Нужно уточнение";
+                            AIStatusText.Text = "Несколько визуальных совпадений";
+                        }
+                        else
+                        {
+                            var target = visualResults[0];
+                            string actionResult;
+
+                            switch (command.Type)
+                            {
+                                case UIActionType.Find:
+                                case UIActionType.Hover:
+                                    actionResult = await _uiActionService.HoverAtAsync(
+                                        target.CenterX,
+                                        target.CenterY,
+                                        target.Description,
+                                        cancellationToken);
+                                    break;
+
+                                case UIActionType.Click:
+                                    bool confirmed = RayDialog.Confirm(
+                                        this,
+                                        "Подтверждение визуального нажатия",
+                                        $"Визуальная модель нашла объект:\n\n" +
+                                        $"«{target.Description}» ({target.TargetType})\n" +
+                                        $"Монитор: {target.MonitorIndex + 1}\n" +
+                                        $"Координаты: {target.CenterX}, {target.CenterY}\n" +
+                                        $"Уверенность: {target.Confidence:P0}\n\n" +
+                                        $"{target.Reason}\n\n" +
+                                        "Нажать мышью по центру найденной области?",
+                                        "Нажать",
+                                        "Отмена");
+
+                                    actionResult = confirmed
+                                        ? await _uiActionService.ClickAtAsync(
+                                            target.CenterX,
+                                            target.CenterY,
+                                            target.Description,
+                                            cancellationToken)
+                                        : "Визуальное нажатие отменено.";
+                                    break;
+
+                                case UIActionType.Toggle:
+                                    actionResult =
+                                        "Визуальный поиск нашёл объект, но не может надёжно определить " +
+                                        "его текущее состояние. Переключение отменено.";
+                                    break;
+
+                                default:
+                                    actionResult = "Неизвестный тип UI-команды.";
+                                    break;
+                            }
+
+                            responseMessage.Text =
+                                $"Источник: визуальная модель\n" +
+                                $"Объект: «{target.Description}» ({target.TargetType})\n" +
+                                $"Монитор: {target.MonitorIndex + 1}\n" +
+                                $"Координаты: {target.CenterX}, {target.CenterY}\n" +
+                                $"Уверенность модели: {target.Confidence:P0}\n" +
+                                $"Обоснование: {target.Reason}\n\n" +
+                                actionResult;
+                            ActivityText.Text = "Визуальный поиск завершён";
+                            AIStatusText.Text = "R.A.Y. Vision / Visual AI";
+                        }
                     }
                     else if (ocrResults.Count > 1 &&
                              ocrResults[0].Score - ocrResults[1].Score < 35)
