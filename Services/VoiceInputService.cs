@@ -2,6 +2,7 @@
 using NAudio.Wave;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -17,25 +18,40 @@ namespace RAY.Services;
 
 public sealed class VoiceInputService : IDisposable
 {
-    private const float VadStartThreshold = 0.008f;
-    private const float VadContinueThreshold = 0.0045f;
+    // Более чувствительное обнаружение обычной речи.
+    private const float VadStartThreshold = 0.0045f;
+    private const float VadContinueThreshold = 0.0025f;
 
-    private const int VadSilenceMilliseconds = 750;
+    private const int VadSilenceMilliseconds = 500;
     private const int VadPreRollMilliseconds = 400;
     private const int VadNoSpeechTimeoutSeconds = 15;
     private const int VadMaxUtteranceSeconds = 30;
     private const int SampleRate = 16000;
     private const int BufferMilliseconds = 100;
 
-    // Пять секунд аудио на один запрос.
-    private const int ChunkSeconds = 5;
+    // Короткие фрагменты дают обновление текста примерно каждые две секунды.
+    private const int ChunkSeconds = 3;
 
-    // Одна секунда перекрытия между фрагментами.
+    // Перекрытие помогает Whisper не терять слова на границах фрагментов.
     private const int OverlapSeconds = 1;
 
     private const float MinimumAudioLevel = 0.006f;
 
+    // Moderate software gain helps with quiet microphone input.
+    // Samples are clamped to avoid exceeding the valid PCM range.
+    private const float InputGain = 2.0f;
+
+    // Нейтральный контекст для смешанной русско-английской диктовки.
+    // Не содержит имён папок, пользователей или фиксированных словарей.
+    private const string TranscriptionPrompt =
+        "Речь может содержать русские и английские слова в одной фразе. " +
+        "Английские имена пользователей, названия папок, файлов, приложений " +
+        "и технические идентификаторы сохраняй латиницей. " +
+        "Не переводи английские слова на русский и не заменяй их похожими русскими словами.";
+
     private readonly ConcurrentQueue<float[]> _audioQueue = new();
+    // Полная копия аудиопотока нужна для финального распознавания одной фразой.
+    private readonly ConcurrentQueue<float[]> _completeRecordingAudio = new();
 
     private readonly string _modelRoot;
     private readonly string _modelPath;
@@ -56,17 +72,37 @@ public sealed class VoiceInputService : IDisposable
 
     public event Action<string>? TextUpdated;
     public event Action<string>? StatusChanged;
+    public event Action<float>? AudioLevelUpdated;
+
+    public int SelectedDeviceNumber { get; set; } = -1;
+
+    public static List<(int Id, string Name)> GetAvailableInputDevices()
+    {
+        var devices = new List<(int Id, string Name)>();
+        for (int i = 0; i < WaveIn.DeviceCount; i++)
+        {
+            var capabilities = WaveIn.GetCapabilities(i);
+            devices.Add((i, capabilities.ProductName));
+        }
+        return devices;
+    }
+
+    public TimeSpan LastCaptureDuration { get; private set; }
+
+    public TimeSpan LastRecognitionDuration { get; private set; }
+
+    private Stopwatch? _ordinaryCaptureTimer;
 
     public bool IsRecording =>
         _waveIn is not null && !_isStopping;
 
     public VoiceInputService()
     {
-        _modelRoot = @"C:\RAY\Models\Whisper\Small";
+        _modelRoot = @"C:\RAY\Models\Whisper\LargeV3Turbo";
 
         _modelPath = Path.Combine(
             _modelRoot,
-            "ggml-small-multilingual.bin");
+            "ggml-large-v3-turbo.bin");
     }
     
 
@@ -90,8 +126,14 @@ public sealed class VoiceInputService : IDisposable
         {
         }
 
+        while (_completeRecordingAudio.TryDequeue(out _))
+        {
+        }
+
         _committedText = "";
         _recordingError = null;
+        LastCaptureDuration = TimeSpan.Zero;
+        LastRecognitionDuration = TimeSpan.Zero;
         _isStopping = false;
 
         _recordingStopped = new TaskCompletionSource<bool>(
@@ -99,7 +141,7 @@ public sealed class VoiceInputService : IDisposable
 
         var waveIn = new WaveIn
         {
-            DeviceNumber = 0,
+            DeviceNumber = SelectedDeviceNumber,
             WaveFormat = new WaveFormat(SampleRate, 16, 1),
             BufferMilliseconds = BufferMilliseconds,
             NumberOfBuffers = 3
@@ -112,12 +154,11 @@ public sealed class VoiceInputService : IDisposable
 
         try
         {
-            _processingTask = Task.Run(ProcessAudioLoopAsync);
-
             waveIn.StartRecording();
+            _ordinaryCaptureTimer = Stopwatch.StartNew();
 
             StatusChanged?.Invoke(
-                "Слушаю... Определяю язык автоматически.");
+                "Слушаю... Можно говорить.");
         }
         catch
         {
@@ -143,7 +184,7 @@ public sealed class VoiceInputService : IDisposable
             return;
 
         StatusChanged?.Invoke(
-            "Скачиваю Whisper Small Multilingual...");
+            "Скачиваю Whisper Large-v3-Turbo (около 1,6 ГБ)...");
 
         string temporaryPath = _modelPath + ".download";
 
@@ -151,7 +192,7 @@ public sealed class VoiceInputService : IDisposable
         {
             using var modelStream =
                 await WhisperGgmlDownloader.Default
-                    .GetGgmlModelAsync(GgmlType.Small);
+                    .GetGgmlModelAsync(GgmlType.LargeV3Turbo);
 
             await using (var fileStream = new FileStream(
                 temporaryPath,
@@ -185,11 +226,11 @@ public sealed class VoiceInputService : IDisposable
 
     private void InitializeWhisper()
     {
-        if (_processor is not null)
+        if (_factory is not null)
             return;
 
         StatusChanged?.Invoke(
-            "Загружаю Whisper Small в память...");
+            "Загружаю Whisper Large-v3-Turbo в память...");
 
         try
         {
@@ -201,27 +242,8 @@ public sealed class VoiceInputService : IDisposable
             StatusChanged?.Invoke(
                 $"Whisper Runtime: {runtime}");
 
-            const string initialPrompt =
-            "Русская разговорная речь с частыми английскими словами " +
-            "и переключением между русским и английским языками. " +
-            "Распознавай оба языка одновременно. " +
-            "Не переводи английские слова на русский. " +
-            "Сохраняй оригинальное написание английских слов, " +
-            "названий программ, команд и технологий. " +
-            "Правильно распознавай компьютерную терминологию. " +
-            "Возможные названия: R.A.Y., Windows 11, Steam, Discord, " +
-            "Visual Studio, Visual Studio Code, Chrome, Edge, " +
-            "PowerShell, Task Manager, File Explorer, NVIDIA, " +
-            "LM Studio, Whisper, ComfyUI, CUDA, GitHub, Git, " +
-            "OpenAI, Qwen, ChatGPT, Xbox, Microsoft.";
-
-            _processor = _factory.CreateBuilder()
-                .WithLanguage("auto")
-                .WithPrompt(initialPrompt)
-                .Build();
-
             StatusChanged?.Invoke(
-                "Whisper Small Multilingual успешно загружена.");
+                "Whisper Large-v3-Turbo успешно загружена.");
         }
         catch
         {
@@ -254,10 +276,20 @@ public sealed class VoiceInputService : IDisposable
                 e.Buffer,
                 i * 2);
 
-            samples[i] = sample / 32768f;
+            samples[i] = Math.Clamp(
+                (sample / 32768f) * InputGain,
+                -1f,
+                1f);
         }
 
-        _audioQueue.Enqueue(samples);
+        float sum = 0f;
+        foreach (float sample in samples)
+            sum += sample * sample;
+
+        float rms = MathF.Sqrt(sum / samples.Length);
+        AudioLevelUpdated?.Invoke(Math.Clamp(rms * 8f, 0f, 1f));
+
+        _completeRecordingAudio.Enqueue(samples);
     }
 
     private void WaveIn_RecordingStopped(
@@ -336,6 +368,7 @@ public sealed class VoiceInputService : IDisposable
         using var wavStream = CreateWavStream(samples);
 
         var textBuilder = new StringBuilder();
+        var whisperTimer = Stopwatch.StartNew();
 
         await foreach (var result in _processor.ProcessAsync(wavStream))
         {
@@ -350,6 +383,8 @@ public sealed class VoiceInputService : IDisposable
             textBuilder.Append(text);
         }
 
+        whisperTimer.Stop();
+
         string recognizedText = textBuilder.ToString().Trim();
 
         if (string.IsNullOrWhiteSpace(recognizedText))
@@ -362,7 +397,7 @@ public sealed class VoiceInputService : IDisposable
         TextUpdated?.Invoke(_committedText);
 
         StatusChanged?.Invoke(
-            "Слушаю... Определяю язык автоматически.");
+            "Слушаю... Можно говорить.");
     }
 
     private static MemoryStream CreateWavStream(float[] samples)
@@ -488,6 +523,8 @@ public sealed class VoiceInputService : IDisposable
         await EnsureModelAsync(cancellationToken);
         InitializeWhisper();
 
+        var captureTimer = Stopwatch.StartNew();
+
         var capturedAudio = new System.Collections.Generic.List<float>();
         var preRoll = new ConcurrentQueue<float[]>();
 
@@ -511,7 +548,7 @@ public sealed class VoiceInputService : IDisposable
 
         var waveIn = new WaveIn
         {
-            DeviceNumber = 0,
+            DeviceNumber = SelectedDeviceNumber,
             WaveFormat = new WaveFormat(SampleRate, 16, 1),
             BufferMilliseconds = BufferMilliseconds,
             NumberOfBuffers = 3
@@ -534,11 +571,15 @@ public sealed class VoiceInputService : IDisposable
             for (int i = 0; i < count; i++)
             {
                 short sample = BitConverter.ToInt16(e.Buffer, i * 2);
-                frame[i] = sample / 32768f;
+                frame[i] = Math.Clamp(
+                    (sample / 32768f) * InputGain,
+                    -1f,
+                    1f);
                 sum += frame[i] * frame[i];
             }
 
             float rms = MathF.Sqrt(sum / count);
+            AudioLevelUpdated?.Invoke(Math.Clamp(rms * 8f, 0f, 1f));
 
             lock (audioLock)
             {
@@ -631,6 +672,9 @@ public sealed class VoiceInputService : IDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
 
+            captureTimer.Stop();
+            LastCaptureDuration = captureTimer.Elapsed;
+
             waveIn.StopRecording();
 
             await recordingStopped.Task.WaitAsync(
@@ -651,6 +695,11 @@ public sealed class VoiceInputService : IDisposable
                 audio = capturedAudio.ToArray();
             }
 
+            // Используем ту же обрезку тишины, что и в обычной диктовке,
+            // чтобы финальное аудио обоих режимов поступало в Whisper
+            // с одинаковыми отступами до и после речи.
+            audio = TrimRecordingSilence(audio);
+
             if (audio.Length < SampleRate / 3)
                 return "";
 
@@ -658,10 +707,19 @@ public sealed class VoiceInputService : IDisposable
 
             using var wavStream = CreateWavStream(audio);
 
+            var whisperTimer = Stopwatch.StartNew();
             var textBuilder = new StringBuilder();
 
-            await foreach (var result in _processor!.ProcessAsync(wavStream))
+            using var finalProcessor = _factory!.CreateBuilder()
+                .WithLanguage("auto")
+                .WithPrompt(TranscriptionPrompt)
+                .WithCarryInitialPrompt(true)
+                .Build();
+
+            await foreach (var result in finalProcessor.ProcessAsync(wavStream))
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 string text = result.Text.Trim();
 
                 if (string.IsNullOrWhiteSpace(text))
@@ -672,6 +730,9 @@ public sealed class VoiceInputService : IDisposable
 
                 textBuilder.Append(text);
             }
+
+            whisperTimer.Stop();
+            LastRecognitionDuration = whisperTimer.Elapsed;
 
             string recognized = textBuilder.ToString().Trim();
 
@@ -730,6 +791,10 @@ public sealed class VoiceInputService : IDisposable
         StatusChanged?.Invoke(
             "Завершаю распознавание...");
 
+        _ordinaryCaptureTimer?.Stop();
+        LastCaptureDuration = _ordinaryCaptureTimer?.Elapsed ?? TimeSpan.Zero;
+        _ordinaryCaptureTimer = null;
+
         waveIn.StopRecording();
 
         await _recordingStopped.Task.WaitAsync(
@@ -750,7 +815,16 @@ public sealed class VoiceInputService : IDisposable
                 cancellationToken);
         }
 
-        string result = _committedText.Trim();
+        // Промежуточные чанки нужны только для живого отображения текста.
+        // Финальный результат получаем одним проходом по полной записи.
+        string result = await RecognizeCompleteRecordingAsync(
+            cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(result))
+        {
+            _committedText = result;
+            TextUpdated?.Invoke(result);
+        }
 
         waveIn.DataAvailable -= WaveIn_DataAvailable;
         waveIn.RecordingStopped -= WaveIn_RecordingStopped;
@@ -765,6 +839,143 @@ public sealed class VoiceInputService : IDisposable
             "Распознавание завершено.");
 
         return result;
+    }
+
+    private async Task<string> RecognizeCompleteRecordingAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_factory is null)
+            return _committedText.Trim();
+
+        var frames = new List<float[]>();
+        int totalSamples = 0;
+
+        while (_completeRecordingAudio.TryDequeue(out float[]? frame))
+        {
+            frames.Add(frame);
+            totalSamples += frame.Length;
+        }
+
+        if (totalSamples < SampleRate / 3)
+            return _committedText.Trim();
+
+        var completeAudio = new float[totalSamples];
+        int offset = 0;
+
+        foreach (float[] frame in frames)
+        {
+            Array.Copy(frame, 0, completeAudio, offset, frame.Length);
+            offset += frame.Length;
+        }
+
+        // Обычная диктовка записывает и паузы до/после речи.
+        // Перед финальным проходом убираем только длинную тишину по краям,
+        // сохраняя небольшой запас, как в VAD непрерывного режима.
+        completeAudio = TrimRecordingSilence(completeAudio);
+
+        if (completeAudio.Length < SampleRate / 3)
+            return _committedText.Trim();
+
+        float sum = 0f;
+        foreach (float sample in completeAudio)
+            sum += sample * sample;
+
+        float rms = MathF.Sqrt(sum / completeAudio.Length);
+        if (rms < MinimumAudioLevel)
+            return _committedText.Trim();
+
+        StatusChanged?.Invoke(
+            "Финально распознаю всю запись целиком...");
+
+        using var wavStream = CreateWavStream(completeAudio);
+        var textBuilder = new StringBuilder();
+        var recognitionTimer = Stopwatch.StartNew();
+
+        // Промежуточные чанки непрерывного режима уже использовали основной
+        // processor. Финальный проход запускаем на отдельном экземпляре,
+        // чтобы контекст предыдущих фрагментов не влиял на итоговую фразу.
+        using var finalProcessor = _factory!.CreateBuilder()
+            .WithLanguage("auto")
+            .WithPrompt(TranscriptionPrompt)
+            .WithCarryInitialPrompt(true)
+            .Build();
+
+        await foreach (var result in finalProcessor.ProcessAsync(wavStream))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            string text = result.Text.Trim();
+            if (string.IsNullOrWhiteSpace(text))
+                continue;
+
+            if (textBuilder.Length > 0)
+                textBuilder.Append(' ');
+
+            textBuilder.Append(text);
+        }
+
+        recognitionTimer.Stop();
+        LastRecognitionDuration = recognitionTimer.Elapsed;
+
+        string finalText = textBuilder.ToString().Trim();
+
+        return string.IsNullOrWhiteSpace(finalText)
+            ? _committedText.Trim()
+            : finalText;
+    }
+
+    private static float[] TrimRecordingSilence(float[] samples)
+    {
+        if (samples.Length == 0)
+            return samples;
+
+        const int frameMilliseconds = 20;
+        const float silenceThreshold = VadContinueThreshold;
+        const int keepBeforeMilliseconds = 400;
+        const int keepAfterMilliseconds = 300;
+
+        int frameSize = SampleRate * frameMilliseconds / 1000;
+        int firstSpeechSample = -1;
+        int lastSpeechSample = -1;
+
+        for (int start = 0; start < samples.Length; start += frameSize)
+        {
+            int count = Math.Min(frameSize, samples.Length - start);
+            double sum = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                double value = samples[start + i];
+                sum += value * value;
+            }
+
+            float rms = (float)Math.Sqrt(sum / count);
+            if (rms < silenceThreshold)
+                continue;
+
+            if (firstSpeechSample < 0)
+                firstSpeechSample = start;
+
+            lastSpeechSample = start + count;
+        }
+
+        // Если речь не обнаружена по порогу, не рискуем обрезать запись.
+        if (firstSpeechSample < 0 || lastSpeechSample <= firstSpeechSample)
+            return samples;
+
+        int paddingBefore = SampleRate * keepBeforeMilliseconds / 1000;
+        int paddingAfter = SampleRate * keepAfterMilliseconds / 1000;
+
+        int startSample = Math.Max(0, firstSpeechSample - paddingBefore);
+        int endSample = Math.Min(samples.Length, lastSpeechSample + paddingAfter);
+        int length = endSample - startSample;
+
+        if (length <= 0 || length >= samples.Length)
+            return samples;
+
+        var trimmed = new float[length];
+        Array.Copy(samples, startSample, trimmed, 0, length);
+        return trimmed;
     }
 
     public void Dispose()

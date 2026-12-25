@@ -21,7 +21,7 @@ public static class RayDialog
     private static readonly Brush BorderBrush = MakeBrush("#303030");
     private static readonly Brush TextBrush = MakeBrush("#F2F2F2");
     private static readonly Brush MutedBrush = MakeBrush("#929292");
-    private static readonly Brush PrimaryBrush = MakeBrush("#E5E5E5");
+    private static readonly Brush PrimaryBrush = MakeBrush("#292929");
 
     public static bool Confirm(
         Window? owner,
@@ -30,7 +30,7 @@ public static class RayDialog
         string confirmText = "Подтвердить",
         string cancelText = "Отмена")
     {
-        var window = CreateWindow(owner, title, 460);
+        var window = CreateWindow(owner, title, 460, resizable: true);
         var layout = CreateLayout();
 
         AddTitle(layout, title, window);
@@ -210,19 +210,23 @@ public static class RayDialog
     private static Window CreateWindow(
         Window? owner,
         string title,
-        double width)
+        double width,
+        bool resizable = false)
     {
         var window = new Window
         {
             Title = title,
             Width = width,
-            SizeToContent = SizeToContent.Height,
+            Height = resizable ? 230 : 180,
+            SizeToContent = resizable ? SizeToContent.Manual : SizeToContent.Height,
+            MinWidth = resizable ? 420 : width,
             MinHeight = 180,
-            MaxWidth = 560,
+            MaxWidth = resizable ? 900 : 560,
+            MaxHeight = 720,
             WindowStyle = WindowStyle.None,
-            ResizeMode = ResizeMode.NoResize,
-            AllowsTransparency = false,
-            Background = BackgroundBrush,
+            ResizeMode = resizable ? ResizeMode.CanResize : ResizeMode.NoResize,
+            AllowsTransparency = true,
+            Background = Brushes.Transparent,
             Foreground = TextBrush,
             FontFamily = new FontFamily("Segoe UI"),
             WindowStartupLocation = owner == null
@@ -235,9 +239,9 @@ public static class RayDialog
         WindowChrome.SetWindowChrome(window, new WindowChrome
         {
             CaptionHeight = 0,
-            ResizeBorderThickness = new Thickness(0),
+            ResizeBorderThickness = resizable ? new Thickness(6) : new Thickness(0),
             GlassFrameThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(0),
+            CornerRadius = new CornerRadius(12),
             UseAeroCaptionButtons = false
         });
 
@@ -376,6 +380,7 @@ public static class RayDialog
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(20),
             Margin = new Thickness(1),
+            ClipToBounds = true,
             Child = layout
         };
     }
@@ -391,7 +396,7 @@ public static class RayDialog
             Height = 36,
             Padding = new Thickness(14, 0, 14, 0),
             Background = primary ? PrimaryBrush : PanelBrush,
-            Foreground = primary ? BackgroundBrush : TextBrush,
+            Foreground = TextBrush,
             BorderBrush = BorderBrush,
             BorderThickness = new Thickness(1),
             FontSize = 12,
@@ -438,7 +443,7 @@ public static class RayDialog
 
         hover.Setters.Add(new Setter(
             Control.BackgroundProperty,
-            primary ? MakeBrush("#FFFFFF") : HoverBrush));
+            primary ? MakeBrush("#353535") : HoverBrush));
 
         template.Triggers.Add(hover);
 
@@ -450,7 +455,7 @@ public static class RayDialog
 
         pressed.Setters.Add(new Setter(
             Control.BackgroundProperty,
-            primary ? MakeBrush("#CFCFCF") : PressBrush));
+            primary ? MakeBrush("#414141") : PressBrush));
 
         template.Triggers.Add(pressed);
 
@@ -522,6 +527,29 @@ public static class RayDialog
         style.Setters.Add(new Setter(
             Control.BorderThicknessProperty,
             new Thickness(1)));
+
+        var template = new ControlTemplate(typeof(TextBox));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+        border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+        border.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness")
+        {
+            RelativeSource = RelativeSource.TemplatedParent
+        });
+
+        var contentHost = new FrameworkElementFactory(typeof(ScrollViewer));
+        contentHost.Name = "PART_ContentHost";
+        border.AppendChild(contentHost);
+        template.VisualTree = border;
+
+        style.Setters.Add(new Setter(Control.TemplateProperty, template));
 
         return style;
     }

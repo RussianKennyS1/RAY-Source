@@ -13,6 +13,7 @@ public sealed class UIElementSearchResult
     public int ProcessId { get; init; }
     public UIElementInfo Element { get; init; } = null!;
     public int Score { get; init; }
+    public string WindowState { get; init; } = "неизвестно";
 }
 
 public sealed class UIElementFinderService
@@ -114,20 +115,44 @@ public sealed class UIElementFinderService
         if (parsed.TargetTerms.Count == 0)
             return empty;
 
-        var windows = _automationService.GetOpenWindows()
+        // Сначала перечисляем только верхнеуровневые окна без обхода UI-деревьев.
+        // Полное дерево сканируем исключительно у окон, подходящих под запрос.
+        var availableWindows = _automationService.GetOpenWindows(collectElements: false)
             .Where(window =>
-                !window.Title.Contains(
-                    "R.A.Y.",
-                    StringComparison.OrdinalIgnoreCase) &&
-                !window.Title.Contains(
-                    "Remote Assistant for You",
-                    StringComparison.OrdinalIgnoreCase))
+                !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
+                !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
+            .Where(window => window.IsVisible && !window.IsMinimized)
+            .Where(window => ApplicationMatches(
+                Normalize(window.Title),
+                window.ProcessId,
+                parsed.Application))
             .ToList();
+
+        // Если приложение не указано, берём активное окно. Если активным
+        // оказалось само окно R.A.Y., выбираем первое доступное окно за ним.
+        List<UIWindowInfo> candidateWindows;
+        if (parsed.Application != null)
+        {
+            candidateWindows = availableWindows;
+        }
+        else
+        {
+            var activeWindow = availableWindows.FirstOrDefault(window => window.IsForeground)
+                ?? availableWindows.FirstOrDefault();
+
+            candidateWindows = activeWindow == null
+                ? new List<UIWindowInfo>()
+                : new List<UIWindowInfo> { activeWindow };
+        }
 
         var results = new List<UIElementSearchResult>();
 
-        foreach (var window in windows)
+        foreach (var candidate in candidateWindows)
         {
+            var window = _automationService.GetWindowWithElements(candidate.WindowHandle, parsed.ControlTypes);
+            if (window == null)
+                continue;
+
             string windowTitle = Normalize(window.Title);
 
             if (!ApplicationMatches(
@@ -157,30 +182,33 @@ public sealed class UIElementFinderService
                 }
 
                 int score = 0;
-                bool allTargetsMatched = true;
+                int matchedTerms = 0;
 
                 foreach (var target in parsed.TargetTerms)
                 {
-                    bool nameMatch = target.Any(term =>
-                        Matches(name, term));
-
-                    bool idMatch = target.Any(term =>
-                        Matches(automationId, term));
+                    bool nameMatch = target.Any(term => Matches(name, term));
+                    bool idMatch = target.Any(term => Matches(automationId, term));
 
                     if (!nameMatch && !idMatch)
-                    {
-                        allTargetsMatched = false;
-                        break;
-                    }
+                        continue;
 
-                    score += nameMatch ? 30 : 22;
+                    matchedTerms++;
+                    score += nameMatch ? 34 : 24;
                 }
 
-                if (!allTargetsMatched)
+                // Допускаем естественные формулировки, где часть слов
+                // описывает контекст, а не входит в Accessibility Name.
+                int requiredMatches = parsed.TargetTerms.Count <= 1
+                    ? 1
+                    : Math.Max(1, (int)Math.Ceiling(parsed.TargetTerms.Count * 0.5));
+
+                if (matchedTerms < requiredMatches)
                     continue;
 
+                score -= (parsed.TargetTerms.Count - matchedTerms) * 5;
+
                 if (parsed.ControlTypes.Count > 0)
-                    score += 10;
+                    score += 18;
 
                 if (parsed.Application != null)
                     score += 20;
@@ -189,6 +217,7 @@ public sealed class UIElementFinderService
                 {
                     WindowTitle = window.Title,
                     ProcessId = window.ProcessId,
+                    WindowState = window.StateDescription,
                     Element = element,
                     Score = score
                 });
@@ -199,6 +228,59 @@ public sealed class UIElementFinderService
             .OrderByDescending(result => result.Score)
             .Take(maxResults)
             .ToList();
+    }
+
+    public bool HasApplicationTarget(string query) => ParseQuery(query).Application != null;
+
+    public List<UIWindowInfo> FindApplicationWindows(string query)
+    {
+        var parsed = ParseQuery(query);
+        if (parsed.Application == null)
+            return new List<UIWindowInfo>();
+
+        return _automationService.GetOpenWindows(collectElements: false)
+            .Where(window =>
+                !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
+                !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
+            .Where(window => ApplicationMatches(
+                Normalize(window.Title),
+                window.ProcessId,
+                parsed.Application))
+            .ToList();
+    }
+
+    public string DescribeWindowAvailability(string query)
+    {
+        var parsed = ParseQuery(query);
+        if (parsed.Application == null)
+            return string.Empty;
+
+        var windows = _automationService.GetOpenWindows(collectElements: false)
+            .Where(window =>
+                !window.Title.Contains("R.A.Y.", StringComparison.OrdinalIgnoreCase) &&
+                !window.Title.Contains("Remote Assistant for You", StringComparison.OrdinalIgnoreCase))
+            .Where(window => ApplicationMatches(
+                Normalize(window.Title),
+                window.ProcessId,
+                parsed.Application))
+            .ToList();
+
+        if (windows.Count == 0)
+            return $"Приложение «{parsed.Application}» сейчас не обнаружено среди открытых окон.";
+
+        var output = new StringBuilder();
+        output.AppendLine($"СОСТОЯНИЕ ПРИЛОЖЕНИЯ: {parsed.Application}");
+        foreach (var window in windows)
+        {
+            output.AppendLine($"Окно: {window.Title}");
+            output.AppendLine($"Состояние: {window.StateDescription}");
+            output.AppendLine($"PID: {window.ProcessId}");
+        }
+
+        if (windows.All(window => window.IsMinimized || !window.IsVisible))
+            output.AppendLine("Окно не отображается на рабочем столе. Разверни его, чтобы R.A.Y. смог просканировать элементы.");
+
+        return output.ToString();
     }
 
     public string FormatResults(
@@ -234,6 +316,7 @@ public sealed class UIElementFinderService
             output.AppendLine($"===== РЕЗУЛЬТАТ {i + 1} =====");
             output.AppendLine($"Окно: {result.WindowTitle}");
             output.AppendLine($"PID окна: {result.ProcessId}");
+            output.AppendLine($"Состояние окна: {result.WindowState}");
             output.AppendLine($"PID элемента: {element.ProcessId}");
             output.AppendLine($"Название: {element.Name}");
             output.AppendLine($"Тип: {element.ControlType}");
@@ -312,6 +395,26 @@ public sealed class UIElementFinderService
             parsed.Application = "edge";
             words.Remove("edge");
         }
+        else if (words.Contains("opera"))
+        {
+            parsed.Application = "opera";
+            words.Remove("opera");
+        }
+        else if (words.Any(w => w.StartsWith("блокнот")) || words.Contains("notepad"))
+        {
+            parsed.Application = "notepad";
+            words.RemoveAll(w => w.StartsWith("блокнот") || w == "notepad");
+        }
+        else if (words.Contains("nox"))
+        {
+            parsed.Application = "nox";
+            words.Remove("nox");
+        }
+        else if (words.Contains("gmail"))
+        {
+            parsed.Application = "gmail";
+            words.Remove("gmail");
+        }
 
         foreach (string word in words)
         {
@@ -388,6 +491,23 @@ public sealed class UIElementFinderService
             "edge" =>
                 processName == "msedge" ||
                 windowTitle.Contains("edge"),
+
+            "opera" =>
+                processName.Contains("opera") ||
+                windowTitle.Contains("opera"),
+
+            "notepad" =>
+                processName == "notepad" ||
+                processName == "notepad++" ||
+                windowTitle.Contains("блокнот") ||
+                windowTitle.Contains("notepad"),
+
+            "nox" =>
+                processName.Contains("nox") ||
+                windowTitle.Contains("nox"),
+
+            "gmail" =>
+                windowTitle.Contains("gmail"),
 
             _ => false
         };

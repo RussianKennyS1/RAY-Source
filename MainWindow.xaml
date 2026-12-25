@@ -181,23 +181,25 @@
                                 IsHitTestVisible="False"/>
 
                             <ToggleButton
-                                HorizontalAlignment="Right"
-                                Width="32"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Stretch"
                                 Background="Transparent"
                                 BorderThickness="0"
                                 Focusable="False"
+                                Panel.ZIndex="2"
                                 IsChecked="{Binding IsDropDownOpen,
                                     RelativeSource={RelativeSource TemplatedParent},
                                     Mode=TwoWay}">
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="ToggleButton">
                                         <Border Background="Transparent"
-                                                CornerRadius="0,7,7,0">
+                                                CornerRadius="7">
                                             <Path Data="M 0 0 L 4 4 L 8 0"
                                                   Stroke="#929292"
                                                   StrokeThickness="1.5"
-                                                  HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center"/>
+                                                  HorizontalAlignment="Right"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,12,0"/>
                                         </Border>
                                     </ControlTemplate>
                                 </ToggleButton.Template>
@@ -222,7 +224,7 @@
 
                                     <ScrollViewer
                                         MaxHeight="{TemplateBinding MaxDropDownHeight}"
-                                        CanContentScroll="True"
+                                        CanContentScroll="False"
                                         SnapsToDevicePixels="True">
 
                                         <ItemsPresenter
@@ -351,13 +353,15 @@
         </Grid.RowDefinitions>
 
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="245"/>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="285"/>
+            <ColumnDefinition Width="245" MinWidth="185"/>
+            <ColumnDefinition Width="5"/>
+            <ColumnDefinition Width="*" MinWidth="420"/>
+            <ColumnDefinition Width="5"/>
+            <ColumnDefinition Width="285" MinWidth="210"/>
         </Grid.ColumnDefinitions>
 
         <!-- CUSTOM TITLE BAR -->
-        <Grid Grid.Row="0" Grid.ColumnSpan="3" Background="#090909" Height="38">
+        <Grid Grid.Row="0" Grid.ColumnSpan="5" Background="#090909" Height="38">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -403,32 +407,27 @@
                 Background="#101010"
                 BorderBrush="#292929"
                 BorderThickness="0,0,1,0">
-            <DockPanel Margin="16">
-                <Border DockPanel.Dock="Bottom"
-                        Background="#191919"
-                        BorderBrush="#303030"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="12"
-                        Margin="0,15,0,5">
-                    <StackPanel>
-                        <TextBlock Text="R.A.Y. CORE"
-                                   Foreground="#E5E5E5"
-                                   FontWeight="Bold"
-                                   FontSize="11"/>
-                        <TextBlock Text="Система инициализирована"
-                                   Foreground="#A0A0A0"
-                                   FontSize="11"
-                                   Margin="0,6,0,0"/>
-                        <TextBlock Text="Версия 0.2.0"
-                                   Foreground="#737373"
-                                   FontSize="10"
-                                   Margin="0,5,0,0"/>
-                    </StackPanel>
-                </Border>
+            <Grid Margin="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="4,12,0,28">
+                <Grid Grid.Row="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="4,12,0,28">
                         <Border Width="43"
                                 Height="43"
                                 CornerRadius="12"
@@ -454,42 +453,92 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <TextBlock Text="WORKSPACE"
+                    <TextBlock Grid.Row="1"
+                               Text="WORKSPACE"
                                Foreground="#777777"
                                FontSize="10"
                                FontWeight="Bold"
                                Margin="12,0,0,10"/>
 
-                    <Button x:Name="NewChatButton"
+                    <Button Grid.Row="2"
+                            x:Name="NewChatButton"
                             Style="{StaticResource NavButton}"
                             Content="＋    Новый диалог"
                             Click="NewChatButton_Click"/>
 
-                    <TextBlock Text="ИСТОРИЯ ДИАЛОГОВ"
+                    <TextBlock Grid.Row="3"
+                               Text="ИСТОРИЯ ДИАЛОГОВ"
                                Foreground="#777777"
                                FontSize="10"
                                FontWeight="Bold"
                                Margin="12,20,0,8"/>
 
-                    <ListBox x:Name="HistoryListBox"
-                             Height="270"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             Foreground="#BDBDBD"
-                             SelectionChanged="HistoryListBox_SelectionChanged"
-                             ScrollViewer.VerticalScrollBarVisibility="Auto"
-                             ItemContainerStyle="{StaticResource HistoryItemStyle}">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Title}"
-                                           FontSize="12"
-                                           TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding Title}"/>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                    <ScrollViewer Grid.Row="4"
+                                  x:Name="HistoryScrollViewer"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  CanContentScroll="True"
+                                  PanningMode="VerticalOnly">
+                        <ScrollViewer.Resources>
+                            <Style TargetType="{x:Type ScrollBar}">
+                                <Setter Property="Width" Value="6"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="Margin" Value="2,2,1,2"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="{x:Type ScrollBar}">
+                                            <Grid Background="Transparent">
+                                                <Track x:Name="PART_Track"
+                                                       IsDirectionReversed="True"
+                                                       IsEnabled="{TemplateBinding IsMouseOver}">
+                                                    <Track.Thumb>
+                                                        <Thumb>
+                                                            <Thumb.Template>
+                                                                <ControlTemplate TargetType="{x:Type Thumb}">
+                                                                    <Border x:Name="ThumbBorder"
+                                                                            Background="#414141"
+                                                                            CornerRadius="3"
+                                                                            Margin="1"/>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="ThumbBorder" Property="Background" Value="#666666"/>
+                                                                        </Trigger>
+                                                                        <Trigger Property="IsDragging" Value="True">
+                                                                            <Setter TargetName="ThumbBorder" Property="Background" Value="#858585"/>
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Thumb.Template>
+                                                        </Thumb>
+                                                    </Track.Thumb>
+                                                </Track>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ScrollViewer.Resources>
 
-                    <Grid Margin="0,7,0,0">
+                        <ListBox x:Name="HistoryListBox"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="#BDBDBD"
+                                 SelectionChanged="HistoryListBox_SelectionChanged"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ItemContainerStyle="{StaticResource HistoryItemStyle}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Title}"
+                                               FontSize="12"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Title}"/>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </ScrollViewer>
+
+                    <Grid Grid.Row="5" Margin="0,7,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
@@ -510,26 +559,65 @@
                                 Click="DeleteChatButton_Click"/>
                     </Grid>
 
-                    <TextBlock Text="SYSTEM"
+                    <TextBlock Grid.Row="6"
+                               Text="SYSTEM"
                                Foreground="#777777"
                                FontSize="10"
                                FontWeight="Bold"
                                Margin="12,24,0,10"/>
 
-                    <Button Style="{StaticResource NavButton}" Content="⌘    Инструменты"/>
+                    <Button Grid.Row="7" Style="{StaticResource NavButton}" Content="⌘    Инструменты"/>
 
-                    <Button x:Name="MemoryButton"
+                    <Button Grid.Row="8"
+                            x:Name="MemoryButton"
                             Style="{StaticResource NavButton}"
                             Content="◉    Память R.A.Y."
                             Click="MemoryButton_Click"/>
 
-                    <Button Style="{StaticResource NavButton}" Content="⚙    Настройки"/>
-                </StackPanel>
-            </DockPanel>
+                    <Button Grid.Row="9"
+                            x:Name="SettingsButton"
+                            Style="{StaticResource NavButton}"
+                            Content="⚙    Настройки"
+                            Click="SettingsButton_Click"/>
+                </Grid>
+
+                <Border Grid.Row="1"
+                        Background="#191919"
+                        BorderBrush="#303030"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="12"
+                        Margin="0,15,0,5">
+                    <StackPanel>
+                        <TextBlock Text="R.A.Y. CORE"
+                                   Foreground="#E5E5E5"
+                                   FontWeight="Bold"
+                                   FontSize="11"/>
+                        <TextBlock Text="Система инициализирована"
+                                   Foreground="#A0A0A0"
+                                   FontSize="11"
+                                   Margin="0,6,0,0"/>
+                        <TextBlock Text="Версия 0.2.0"
+                                   Foreground="#737373"
+                                   FontSize="10"
+                                   Margin="0,5,0,0"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Border>
 
+        <GridSplitter Grid.Row="1" Grid.Column="1"
+                      Width="5"
+                      HorizontalAlignment="Stretch"
+                      VerticalAlignment="Stretch"
+                      Background="#090909"
+                      ShowsPreview="False"
+                      ResizeDirection="Columns"
+                      ResizeBehavior="PreviousAndNext"
+                      Cursor="SizeWE"/>
+
         <!-- CENTER -->
-        <Grid Grid.Row="1" Grid.Column="1" Margin="24,20,24,20">
+        <Grid Grid.Row="1" Grid.Column="2" Margin="24,20,24,20">
             <Grid.RowDefinitions>
                 <RowDefinition Height="65"/>
                 <RowDefinition Height="*"/>
@@ -562,21 +650,24 @@
                               SelectionChanged="ModelSelector_SelectionChanged"
                               ToolTip="Выбор языковой модели"/>
 
-                    <Border Background="#222222"
-                            BorderBrush="#414141"
+                    <Border x:Name="ConnectionStatusBadge"
+                            Background="#302A1B"
+                            BorderBrush="#80652A"
                             BorderThickness="1"
                             CornerRadius="20"
                             Padding="12,7"
                             Margin="12,0,0,0">
                         <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="7"
+                            <Ellipse x:Name="ConnectionStatusIndicator"
+                                     Width="7"
                                      Height="7"
-                                     Fill="#BDBDBD"
+                                     Fill="#F5C451"
                                      VerticalAlignment="Center"/>
                             <TextBlock x:Name="ConnectionStatusText"
-                                       Text=" ПОДКЛЮЧЕНИЕ..."
-                                       Foreground="#E0E0E0"
+                                       Text=" ПРОВЕРКА..."
+                                       Foreground="#F5D98A"
                                        FontSize="10"
+                                       FontWeight="SemiBold"
                                        Margin="7,0,0,0"/>
                         </StackPanel>
                     </Border>
@@ -612,6 +703,7 @@
 
                     <ScrollViewer Grid.Row="1"
                                   x:Name="ChatScrollViewer"
+                                  PreviewMouseWheel="ChatScrollViewer_PreviewMouseWheel"
                                   VerticalScrollBarVisibility="Auto">
                         <StackPanel x:Name="ChatPanel">
                             <StackPanel Margin="0,15,0,0">
@@ -663,14 +755,49 @@
                     BorderThickness="1"
                     CornerRadius="22"
                     Padding="12">
-                <Grid>
+                <Grid AllowDrop="True"
+                      PreviewDragOver="MessageInput_DragOver"
+                      PreviewDrop="MessageInput_Drop">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
+                    <Border x:Name="AttachmentScroller"
+                            Grid.Row="0"
+                            Height="38"
+                            Margin="2,0,2,6"
+                            Visibility="Collapsed"
+                            Background="#202020"
+                            BorderBrush="#383838"
+                            BorderThickness="1"
+                            CornerRadius="10">
+                        <Button x:Name="AttachmentManageButton"
+                                Click="ManageAttachments_Click"
+                                Background="Transparent"
+                                Foreground="#D8D8D8"
+                                BorderThickness="0"
+                                Padding="12,4"
+                                HorizontalContentAlignment="Left"
+                                Cursor="Hand"
+                                ToolTip="Открыть управление вложениями">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="📎" FontSize="13" Margin="0,0,9,0"/>
+                                <TextBlock x:Name="AttachmentSummaryText"
+                                           Text="Вложения"
+                                           FontSize="11"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="  ·  Управление"
+                                           Foreground="#858585"
+                                           FontSize="10"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Border>
+
                     <TextBox x:Name="MessageInput"
-                             Grid.Row="0"
+                             Grid.Row="1"
                              Background="Transparent"
                              Foreground="#F2F2F2"
                              CaretBrush="White"
@@ -689,7 +816,7 @@
                              KeyDown="MessageInput_KeyDown"
                              TextChanged="MessageInput_TextChanged"/>
 
-                    <Grid Grid.Row="1" Margin="2,8,2,0">
+                    <Grid Grid.Row="2" Margin="2,8,2,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="40"/>
                             <ColumnDefinition Width="40"/>
@@ -702,7 +829,8 @@
                                 Style="{StaticResource InputIconButton}"
                                 Content="＋"
                                 FontSize="23"
-                                ToolTip="Дополнительные действия"/>
+                                Click="AttachButton_Click"
+                                ToolTip="Прикрепить файл, изображение или видео"/>
 
                         <Button x:Name="MicButton"
                                 Grid.Column="1"
@@ -719,6 +847,15 @@
                                 FontSize="19"
                                 Click="VoiceChatButton_Click"
                                 ToolTip="Начать голосовой диалог"/>
+
+                        <Grid x:Name="AudioVisualizerGrid"
+                              Grid.Column="3"
+                              Height="48"
+                              MinWidth="180"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Center"
+                              ClipToBounds="True"
+                              Visibility="Collapsed"/>
 
                         <Button x:Name="SendButton"
                                 Grid.Column="4"
@@ -767,9 +904,19 @@
             </Border>
         </Grid>
 
+        <GridSplitter Grid.Row="1" Grid.Column="3"
+                      Width="5"
+                      HorizontalAlignment="Stretch"
+                      VerticalAlignment="Stretch"
+                      Background="#090909"
+                      ShowsPreview="False"
+                      ResizeDirection="Columns"
+                      ResizeBehavior="PreviousAndNext"
+                      Cursor="SizeWE"/>
+
         <!-- RIGHT SIDEBAR -->
         <Border Grid.Row="1"
-                Grid.Column="2"
+                Grid.Column="4"
                 Background="#101010"
                 BorderBrush="#292929"
                 BorderThickness="1,0,0,0">
@@ -906,14 +1053,42 @@
     Click="TestUIAutomationButton_Click"/>
                             <Button x:Name="CaptureScreenButton"
                                     Content="▣   Сделать снимок"
-                                    Height="36"
-                                    Background="#E5E5E5"
-                                    Foreground="#111111"
-                                    BorderThickness="0"
+                                    Height="38"
+                                    Background="#242424"
+                                    Foreground="#E8E8E8"
+                                    BorderBrush="#3A3A3A"
+                                    BorderThickness="1"
                                     FontWeight="SemiBold"
                                     FontSize="11"
                                     Cursor="Hand"
-                                    Click="CaptureScreenButton_Click"/>
+                                    Padding="12,0"
+                                    Click="CaptureScreenButton_Click">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="CaptureBorder"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="9"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="CaptureBorder" Property="Background" Value="#303030"/>
+                                                <Setter TargetName="CaptureBorder" Property="BorderBrush" Value="#555555"/>
+                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                            </Trigger>
+                                            <Trigger Property="IsPressed" Value="True">
+                                                <Setter TargetName="CaptureBorder" Property="Background" Value="#3A3A3A"/>
+                                            </Trigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Opacity" Value="0.4"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
 
                             <TextBlock x:Name="ScreenCaptureStatusText"
                                        Text="Ожидание"

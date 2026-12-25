@@ -120,6 +120,11 @@ public sealed class ScreenCaptureService
         return EncodePng(CaptureMonitor(monitorIndex));
     }
 
+    public byte[] CaptureRegionAsPng(int x, int y, int width, int height)
+    {
+        return EncodePng(CaptureRegion(x, y, width, height));
+    }
+
     public byte[] CaptureDesktopAsJpeg(int quality = 85)
     {
         return EncodeJpeg(CaptureDesktop(), quality);

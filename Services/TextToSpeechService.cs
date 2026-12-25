@@ -1,6 +1,7 @@
 ﻿
 using NAudio.Wave;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
@@ -25,6 +26,19 @@ public sealed class TextToSpeechService : IDisposable
     private bool _disposed;
 
     public float Volume { get; set; } = 1.0f;
+
+    public int SelectedDeviceNumber { get; set; } = -1;
+
+    public static List<(int Id, string Name)> GetAvailableOutputDevices()
+    {
+        var devices = new List<(int Id, string Name)>();
+        for (int i = 0; i < WaveOut.DeviceCount; i++)
+        {
+            var capabilities = WaveOut.GetCapabilities(i);
+            devices.Add((i, capabilities.ProductName));
+        }
+        return devices;
+    }
 
     // 1.0 = обычная скорость.
     // Меньше 1.0 = медленнее.
@@ -239,7 +253,10 @@ public sealed class TextToSpeechService : IDisposable
             Volume = Math.Clamp(Volume, 0f, 1f)
         };
 
-        var output = new WaveOutEvent();
+        var output = new WaveOutEvent
+        {
+            DeviceNumber = SelectedDeviceNumber
+        };
 
         var completion = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
