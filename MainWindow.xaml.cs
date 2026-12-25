@@ -3664,6 +3664,26 @@ public partial class MainWindow : Window
     }
 
     // ---------------------------------------------------------
+    // ПРОКРУТКА ЧАТА КОЛЁСИКОМ МЫШИ
+    // ---------------------------------------------------------
+
+    private void ChatScrollViewer_PreviewMouseWheel(
+        object sender,
+        MouseWheelEventArgs e)
+    {
+        if (ChatScrollViewer == null || e.Delta == 0)
+            return;
+
+        // TextBox внутри сообщений может перехватывать MouseWheel.
+        // Обрабатываем событие на родительском ScrollViewer заранее,
+        // чтобы колесо прокручивало весь чат даже над текстом сообщения.
+        ChatScrollViewer.ScrollToVerticalOffset(
+            ChatScrollViewer.VerticalOffset - e.Delta);
+
+        e.Handled = true;
+    }
+
+    // ---------------------------------------------------------
     // ДОБАВЛЕНИЕ СООБЩЕНИЙ В ИНТЕРФЕЙС
     // ---------------------------------------------------------
 
